@@ -1,11 +1,95 @@
 eband_local_planner
 ===================
 
-The [eband_local_planner](http://wiki.ros.org/eband_local_planner) is
-a [ROS](http://wiki.ros.org) package, implementing a plugin to the
-[base_local_planner](http://wiki.ros.org/base_local_planner) for the
-[move_base](http://wiki.ros.org/move_base) 2D navigation system.
+The eband_local_planner is a [ROS2](https://docs.ros.org) package implementing a
+[nav2](https://docs.nav2.org) controller plugin (`nav2_core::Controller`).
 
 It implements the Elastic Band method on the SE2 manifold.
 
-Currently support indigo, kinetic distro, and melodic under testing.
+This branch targets **ROS2 Jazzy**. For the original ROS1 (move_base
+`nav_core::BaseLocalPlanner`) implementation see the `master` branch.
+
+Usage
+-----
+
+Select the plugin in your nav2 params file:
+
+```yaml
+controller_server:
+  ros__parameters:
+    controller_plugins: ["FollowPath"]
+    FollowPath:
+      plugin: "eband_local_planner::EBandPlannerROS"
+      xy_goal_tolerance: 0.15         # must be <= the nav2 goal checker tolerance
+      yaw_goal_tolerance: 0.1         # must be <= the nav2 goal checker tolerance
+      max_vel_lin: 0.26
+      max_vel_th: 1.0
+      min_vel_lin: 0.05
+      ctrl_rate: 20.0                 # should match controller_frequency
+      differential_drive: true
+```
+
+All parameters can be changed at runtime via `ros2 param set` (replaces the
+ROS1 dynamic_reconfigure server). `setSpeedLimit` requests from nav2 (e.g.
+speed-limit costmap filters) are honored by scaling `max_vel_lin`/`max_vel_th`.
+
+Published topics (relative to the controller server):
+
+* `eband/global_plan` (`nav_msgs/Path`) - the refined elastic-band plan
+* `eband/local_plan` (`nav_msgs/Path`) - the transformed local window of the global plan
+* `eband/eband_visualization` (`visualization_msgs/Marker`) and
+  `eband/eband_visualization_array` (`visualization_msgs/MarkerArray`) - band bubbles for RViz
+
+Parameters
+----------
+
+| Parameter | Default | Description |
+|---|---|---|
+| `xy_goal_tolerance` | 0.1 | translational goal tolerance used by eband's internal goal logic |
+| `yaw_goal_tolerance` | 0.05 | rotational goal tolerance for the final in-place rotation |
+| `max_vel_lin` / `min_vel_lin` | 0.75 / 0.1 | linear velocity bounds |
+| `max_vel_th` / `min_vel_th` | 1.0 / 0.0 | angular velocity bounds |
+| `min_in_place_vel_th` | 0.0 | minimum angular velocity when rotating in place |
+| `in_place_trans_vel` | 0.0 | translational speed under which in-place rotation is enforced |
+| `k_prop` / `k_damp` | 4.0 / 3.5 | proportional / damping gain of the control law |
+| `ctrl_rate` | 10.0 | rate at which the controller is called (renamed from ROS1 `Ctrl_Rate`) |
+| `max_acceleration` | 0.5 | acceleration bound (holonomic mode) |
+| `virtual_mass` | 0.75 | virtual mass of the simulated dynamic system |
+| `max_translational_acceleration` | 0.5 | translational acceleration bound |
+| `max_rotational_acceleration` | 1.5 | rotational acceleration bound |
+| `rotation_correction_threshold` | 0.5 | distance to goal above which heading correction is applied |
+| `differential_drive` | true | use the differential-drive control mode |
+| `bubble_velocity_multiplier` | 2.0 | scales the velocity allowed by the bubble expansion |
+| `rotation_threshold_multiplier` | 1.0 | scales the in-place-rotation trigger threshold |
+| `disallow_hysteresis` | false | disable goal-tolerance hysteresis |
+| `eband_min_relative_overlap` | 0.7 | minimum relative bubble overlap to treat bubbles as connected |
+| `eband_tiny_bubble_distance` | 0.01 | lower bound for distance between bubbles |
+| `eband_tiny_bubble_expansion` | 0.01 | bubble expansion below which a bubble counts as in collision |
+| `eband_internal_force_gain` | 1.0 | gain for internal (elastic) forces |
+| `eband_external_force_gain` | 2.0 | gain for external (obstacle repulsion) forces |
+| `num_iterations_eband_optimization` | 3 | optimization iterations per cycle |
+| `eband_equilibrium_approx_max_recursion_depth` | 4 | recursion bound for the equilibrium approximation |
+| `eband_equilibrium_relative_overshoot` | 0.75 | overshoot ratio treated as significant |
+| `eband_significant_force_lower_bound` | 0.15 | force magnitude below which forces are ignored |
+| `costmap_weight` | 10.0 | weight used to invert costmap cost into a metric distance |
+| `marker_lifetime` | 0.5 | lifetime of the RViz markers |
+
+Changes with respect to the ROS1 version
+----------------------------------------
+
+* Implements `nav2_core::Controller` (configure/activate/deactivate/cleanup
+  lifecycle, `computeVelocityCommands` returning `TwistStamped`).
+* `dynamic_reconfigure` replaced by declared ROS2 parameters with a dynamic
+  parameter callback; `Ctrl_Rate` was renamed to `ctrl_rate`.
+* `rot_stopped_vel` / `trans_stopped_vel` were removed - goal completion is
+  decided by the nav2 goal checker (`isGoalReached` no longer exists).
+* The odometry subscriber was removed - the current velocity is provided by
+  the controller server.
+* `control_toolbox::Pid` dependency dropped (it was configured as a pure
+  P-controller with gain 1; the equivalent inline computation is used).
+* The costmap is locked during band optimization (nav2 costmaps update
+  concurrently).
+* Several latent bugs of the ROS1 version were fixed (wrong force magnitude
+  computation, division by zero for zero twists and degenerate footprints,
+  empty-plan dereference, uninitialized `world_model_` delete, invalid marker
+  alpha).
