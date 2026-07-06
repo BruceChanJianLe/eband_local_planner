@@ -1,7 +1,7 @@
-<library path="lib/libeband_local_planner">
-  <class name="eband_local_planner/EBandPlannerROS" type="eband_local_planner::EBandPlannerROS" base_class_type="nav_core::BaseLocalPlanner">
+<library path="eband_local_planner">
+  <class type="eband_local_planner::EBandPlannerROS" base_class_type="nav2_core::Controller">
     <description>
-      Elastic Band Plugin for BaseLocalPlanner.
+      Elastic Band controller plugin for nav2.
     </description>
   </class>
 </library>
