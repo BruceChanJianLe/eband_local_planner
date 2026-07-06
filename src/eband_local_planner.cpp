@@ -1085,7 +1085,7 @@ namespace eband_local_planner{
           (new_bubble_force.wrench.force.y * new_bubble_force.wrench.force.y) +
           (new_bubble_force.wrench.torque.z * new_bubble_force.wrench.torque.z) );
       abs_old_force = sqrt( (forces.at(bubble_num).wrench.force.x * forces.at(bubble_num).wrench.force.x) +
-          (forces.at(bubble_num).wrench.force.x * forces.at(bubble_num).wrench.force.x) +
+          (forces.at(bubble_num).wrench.force.y * forces.at(bubble_num).wrench.force.y) +
           (forces.at(bubble_num).wrench.torque.z * forces.at(bubble_num).wrench.torque.z) );
 
       // force still has a significant high value (> ~75% of old force by default)
@@ -1259,7 +1259,7 @@ namespace eband_local_planner{
           (new_bubble_force.wrench.force.y * new_bubble_force.wrench.force.y) +
           (new_bubble_force.wrench.torque.z * new_bubble_force.wrench.torque.z) );
       abs_old_force = sqrt( (curr_bubble_force.wrench.force.x * curr_bubble_force.wrench.force.x) +
-          (curr_bubble_force.wrench.force.x * curr_bubble_force.wrench.force.x) +
+          (curr_bubble_force.wrench.force.y * curr_bubble_force.wrench.force.y) +
           (curr_bubble_force.wrench.torque.z * curr_bubble_force.wrench.torque.z) );
 
       if( (abs_new_force > equilibrium_relative_overshoot_ * abs_old_force) && (abs_new_force > significant_force_) )

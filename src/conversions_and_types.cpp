@@ -96,19 +96,19 @@ namespace eband_local_planner{
 			   nav2_costmap_2d::Costmap2DROS& costmap, const std::string& global_frame,
       std::vector<geometry_msgs::msg::PoseStamped>& transformed_plan, std::vector<int>& start_end_counts)
   {
-    const geometry_msgs::msg::PoseStamped& plan_pose = global_plan[0];
-
     // initiate refernce variables
     transformed_plan.clear();
 
+    if (global_plan.empty())
+    {
+      RCLCPP_ERROR(conv_logger, "Received plan with zero length");
+      return false;
+    }
+
+    const geometry_msgs::msg::PoseStamped& plan_pose = global_plan[0];
+
     try
     {
-      if (global_plan.empty())
-      {
-        RCLCPP_ERROR(conv_logger, "Received plan with zero length");
-        return false;
-      }
-
       geometry_msgs::msg::TransformStamped transform;
       transform = tf.lookupTransform(global_frame, tf2::TimePointZero,
 				     plan_pose.header.frame_id, tf2_ros::fromMsg(plan_pose.header.stamp),
@@ -212,6 +212,13 @@ namespace eband_local_planner{
       if (distance_sqr > max_distance_sqr) {
         max_distance_sqr = distance_sqr;
       }
+    }
+    // guard against an empty or degenerate (point) footprint - the radius is
+    // used as a divisor throughout the planner and controller
+    if (max_distance_sqr < 1e-6) {
+      RCLCPP_WARN_ONCE(conv_logger,
+        "Robot footprint is empty or degenerate - falling back to a circumscribed radius of 0.3 m");
+      return 0.3;
     }
     return sqrt(max_distance_sqr);
   }

@@ -839,8 +839,8 @@ namespace eband_local_planner{
     geometry_msgs::msg::Twist res = twist;
 
     //make sure to bound things by our velocity limits
-    double lin_overshoot = sqrt(res.linear.x * res.linear.x + res.linear.y * res.linear.y) / max_vel_lin_;
-    double lin_undershoot = min_vel_lin_ / sqrt(res.linear.x * res.linear.x + res.linear.y * res.linear.y);
+    const double lin_speed = sqrt(res.linear.x * res.linear.x + res.linear.y * res.linear.y);
+    double lin_overshoot = lin_speed / max_vel_lin_;
     if (lin_overshoot > 1.0)
     {
       res.linear.x /= lin_overshoot;
@@ -850,11 +850,16 @@ namespace eband_local_planner{
     }
 
     //we only want to enforce a minimum velocity if we're not rotating in place
-    if(lin_undershoot > 1.0)
+    // (a zero translation command must stay zero - avoid dividing by zero)
+    if(lin_speed > 1e-9)
     {
-      res.linear.x *= lin_undershoot;
-      res.linear.y *= lin_undershoot;
-      // we cannot keep relations here for stability reasons
+      double lin_undershoot = min_vel_lin_ / lin_speed;
+      if(lin_undershoot > 1.0)
+      {
+        res.linear.x *= lin_undershoot;
+        res.linear.y *= lin_undershoot;
+        // we cannot keep relations here for stability reasons
+      }
     }
 
     if (fabs(res.angular.z) > max_vel_th_)

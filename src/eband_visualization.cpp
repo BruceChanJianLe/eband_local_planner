@@ -365,7 +365,7 @@ namespace eband_local_planner{
         case blue:	{ marker.color.b = 1.0f; break; }
 	}
       // transparency (alpha value < 1 : displays marker transparent)
-      marker.color.a = 1.25;
+      marker.color.a = 1.0;
     }
     else
     {
