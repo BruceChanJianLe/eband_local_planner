@@ -35,37 +35,38 @@
  * Author: Christian Connette
  *********************************************************************/
 
-#ifndef EBAND_TRAJECTORY_CONTROLLER_H_
-#define EBAND_TRAJECTORY_CONTROLLER_H_
+#ifndef EBAND_LOCAL_PLANNER__EBAND_TRAJECTORY_CONTROLLER_HPP_
+#define EBAND_LOCAL_PLANNER__EBAND_TRAJECTORY_CONTROLLER_HPP_
 
-#include <ros/ros.h>
-#include <ros/assert.h>
+#include <cassert>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <rclcpp/rclcpp.hpp>
+#include <rclcpp_lifecycle/lifecycle_node.hpp>
 
 // classes which are part of this package
-#include <eband_local_planner/conversions_and_types.h>
-#include <eband_local_planner/eband_visualization.h>
-#include <eband_local_planner/EBandPlannerConfig.h>
+#include <eband_local_planner/conversions_and_types.hpp>
+#include <eband_local_planner/eband_visualization.hpp>
 
 // geometry_msg
-#include <geometry_msgs/PoseStamped.h>
-#include <geometry_msgs/Pose.h>
-#include <geometry_msgs/Pose2D.h>
-#include <geometry_msgs/Twist.h>
+#include <geometry_msgs/msg/pose_stamped.hpp>
+#include <geometry_msgs/msg/pose.hpp>
+#include <geometry_msgs/msg/pose2_d.hpp>
+#include <geometry_msgs/msg/twist.hpp>
 
 // nav_msgs
-#include <nav_msgs/Odometry.h>
+#include <nav_msgs/msg/odometry.hpp>
 
 // geometry
 #include <angles/angles.h>
 
-// PID control library
-#include <control_toolbox/pid.h>
-
 namespace eband_local_planner{
 
   /**
-   * @class EBandPlanner
-   * @brief Implements the Elastic Band Method for SE2-Manifold (mobile Base)
+   * @class EBandTrajectoryCtrl
+   * @brief Converts an optimized elastic band into a velocity command
    */
   class EBandTrajectoryCtrl{
 
@@ -77,36 +78,30 @@ namespace eband_local_planner{
       EBandTrajectoryCtrl();
 
       /**
-       * @brief Constructs the elastic band object
-       * @param name The name to give this instance of the elastic band local planner
-       * @param costmap The cost map to use for assigning costs to trajectories
-       */
-      EBandTrajectoryCtrl(std::string name, costmap_2d::Costmap2DROS* costmap_ros);
-
-      /**
        * @brief  Destructor
        */
       ~EBandTrajectoryCtrl();
 
       /**
-       * @brief Initializes the elastic band class by accesing costmap and loading parameters
-       * @param name The name to give this instance of the trajectory planner
-       * @param costmap The cost map to use for assigning costs to trajectories
+       * @brief Initializes the trajectory controller by accesing costmap and loading parameters
+       * @param node the lifecycle node (used for logging and clock)
+       * @param costmap_ros The cost map to use for assigning costs to trajectories
        */
-      void initialize(std::string name, costmap_2d::Costmap2DROS* costmap_ros);
+      void initialize(const rclcpp_lifecycle::LifecycleNode::SharedPtr& node,
+          std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros);
 
 
       /**
-       * @brief Reconfigures the parameters of the planner
-       * @param config The dynamic reconfigure configuration
+       * @brief Reconfigures the parameters of the controller
+       * @param config The new configuration
        */
-      void reconfigure(EBandPlannerConfig& config);
+      void setParameters(const EBandConfig& config);
 
       /**
        * @brief passes a reference to the eband visualization object which can be used to visualize the band optimization
        * @param pointer to visualization object
        */
-      void setVisualization(boost::shared_ptr<EBandVisualization> target_visual);
+      void setVisualization(std::shared_ptr<EBandVisualization> target_visual);
 
       /**
        * @brief This sets the elastic_band to the trajectory controller
@@ -115,25 +110,27 @@ namespace eband_local_planner{
       bool setBand(const std::vector<Bubble>& elastic_band);
 
       /**
-       * @brief This sets the robot velocity as provided by odometry
-       * @param reference via which odometry is passed
+       * @brief This sets the current robot velocity (in the base frame)
+       * @param reference via which the velocity is passed
        */
-      bool setOdometry(const nav_msgs::Odometry& odometry);
+      bool setVelocity(const geometry_msgs::msg::Twist& velocity);
 
       /**
        * @brief calculates a twist feedforward command from the current band
        * @param refernce to the twist cmd
        */
-      bool getTwist(geometry_msgs::Twist& twist_cmd, bool& goal_reached);
-      bool getTwistDifferentialDrive(geometry_msgs::Twist& twist_cmd, bool& goal_reached);
+      bool getTwist(geometry_msgs::msg::Twist& twist_cmd, bool& goal_reached);
+      bool getTwistDifferentialDrive(geometry_msgs::msg::Twist& twist_cmd, bool& goal_reached);
 
     private:
 
       // pointer to external objects (do NOT delete object)
-      costmap_2d::Costmap2DROS* costmap_ros_; ///<@brief pointer to costmap
-      boost::shared_ptr<EBandVisualization> target_visual_; // pointer to visualization object
+      std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros_; ///<@brief pointer to costmap
+      std::shared_ptr<EBandVisualization> target_visual_; // pointer to visualization object
 
-      control_toolbox::Pid pid_;
+      // logging & time
+      rclcpp::Logger logger_{rclcpp::get_logger("eband_trajectory_controller")};
+      rclcpp::Clock::SharedPtr clock_;
 
       // parameters
       bool differential_drive_hack_;
@@ -157,9 +154,9 @@ namespace eband_local_planner{
 
       // data
       std::vector<Bubble> elastic_band_;
-      geometry_msgs::Twist odom_vel_;
-      geometry_msgs::Twist last_vel_;
-      geometry_msgs::Pose ref_frame_band_;
+      geometry_msgs::msg::Twist odom_vel_;
+      geometry_msgs::msg::Twist last_vel_;
+      geometry_msgs::msg::Pose ref_frame_band_;
 
       ///@brief defines sign of a double
       inline double sign(double n)
@@ -172,10 +169,10 @@ namespace eband_local_planner{
        * @param refernce to pose of frame1
        * @param reference to pose of frame2
        * @param reference to pose of reference frame
-       * @return vector from frame1 to frame2 in coordinates of the reference frame 
+       * @return vector from frame1 to frame2 in coordinates of the reference frame
        */
-      geometry_msgs::Twist getFrame1ToFrame2InRefFrame(const geometry_msgs::Pose& frame1, const geometry_msgs::Pose& frame2, const geometry_msgs::Pose& ref_frame);
-      geometry_msgs::Twist getFrame1ToFrame2InRefFrameNew(const geometry_msgs::Pose& frame1, const geometry_msgs::Pose& frame2, const geometry_msgs::Pose& ref_frame);
+      geometry_msgs::msg::Twist getFrame1ToFrame2InRefFrame(const geometry_msgs::msg::Pose& frame1, const geometry_msgs::msg::Pose& frame2, const geometry_msgs::msg::Pose& ref_frame);
+      geometry_msgs::msg::Twist getFrame1ToFrame2InRefFrameNew(const geometry_msgs::msg::Pose& frame1, const geometry_msgs::msg::Pose& frame2, const geometry_msgs::msg::Pose& ref_frame);
 
       /**
        * @param Transforms twist into a given reference frame
@@ -184,15 +181,15 @@ namespace eband_local_planner{
        * @param reference to pose of frame2
        * @return transformed twist
        */
-      geometry_msgs::Twist transformTwistFromFrame1ToFrame2(const geometry_msgs::Twist& curr_twist, const geometry_msgs::Pose& frame1,
-          const geometry_msgs::Pose& frame2);
+      geometry_msgs::msg::Twist transformTwistFromFrame1ToFrame2(const geometry_msgs::msg::Twist& curr_twist, const geometry_msgs::msg::Pose& frame1,
+          const geometry_msgs::msg::Pose& frame2);
 
       /**
        * @brief limits the twist to the allowed range
        * @param reference to unconstrained twist
        * @return twist in allowed range
        */
-      geometry_msgs::Twist limitTwist(const geometry_msgs::Twist& twist);
+      geometry_msgs::msg::Twist limitTwist(const geometry_msgs::msg::Twist& twist);
 
       /**
        * @brief gets the max velocity allowed within this bubble depending on size of the bubble and pose and size of the following bubble
@@ -200,14 +197,8 @@ namespace eband_local_planner{
        * @param band in which the bubble is in
        * @return absolute value of maximum allowed velocity within this bubble
        */
-      double getBubbleTargetVel(const int& target_bub_num, const std::vector<Bubble>& band, geometry_msgs::Twist& VelDir);
+      double getBubbleTargetVel(const int& target_bub_num, const std::vector<Bubble>& band, geometry_msgs::msg::Twist& VelDir);
 
   };
-};
-#endif
-
-
-
-
-
-
+}  // namespace eband_local_planner
+#endif  // EBAND_LOCAL_PLANNER__EBAND_TRAJECTORY_CONTROLLER_HPP_

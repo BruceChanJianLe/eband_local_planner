@@ -35,39 +35,37 @@
  * Author: Christian Connette
  *********************************************************************/
 
-#ifndef EBAND_LOCAL_PLANNER_H_
-#define EBAND_LOCAL_PLANNER_H_
+#ifndef EBAND_LOCAL_PLANNER__EBAND_LOCAL_PLANNER_HPP_
+#define EBAND_LOCAL_PLANNER__EBAND_LOCAL_PLANNER_HPP_
 
 //#define DEBUG_EBAND_ // uncomment to enable additional publishing, visualization and logouts for debug
 
-#include <ros/ros.h>
-#include <ros/assert.h>
+#include <cassert>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <rclcpp/rclcpp.hpp>
+#include <rclcpp_lifecycle/lifecycle_node.hpp>
 
 // classes which are part of this package
-#include <eband_local_planner/conversions_and_types.h>
-#include <eband_local_planner/eband_visualization.h>
-#include <eband_local_planner/EBandPlannerConfig.h>
-
-// local planner specific classes
-#include <base_local_planner/costmap_model.h>
+#include <eband_local_planner/conversions_and_types.hpp>
+#include <eband_local_planner/eband_visualization.hpp>
 
 // msgs
-#include <nav_msgs/Path.h>
-#include <nav_msgs/Odometry.h>
-#include <geometry_msgs/PoseStamped.h>
-#include <geometry_msgs/Pose.h>
-#include <geometry_msgs/Pose2D.h>
-#include <geometry_msgs/Twist.h>
-#include <geometry_msgs/WrenchStamped.h>
+#include <nav_msgs/msg/path.hpp>
+#include <nav_msgs/msg/odometry.hpp>
+#include <geometry_msgs/msg/pose_stamped.hpp>
+#include <geometry_msgs/msg/pose.hpp>
+#include <geometry_msgs/msg/pose2_d.hpp>
+#include <geometry_msgs/msg/twist.hpp>
+#include <geometry_msgs/msg/wrench_stamped.hpp>
 
 // transforms
 #include <angles/angles.h>
 
 // costmap & geometry
-#include <costmap_2d/costmap_2d_ros.h>
-
-// boost classes
-#include <boost/shared_ptr.hpp>
+#include <nav2_costmap_2d/costmap_2d_ros.hpp>
 
 namespace eband_local_planner{
 
@@ -84,49 +82,43 @@ namespace eband_local_planner{
       EBandPlanner();
 
       /**
-       * @brief Constructs the elastic band object
-       * @param name The name to give this instance of the elastic band local planner
-       * @param costmap The cost map to use for assigning costs to trajectories
-       */
-      EBandPlanner(std::string name, costmap_2d::Costmap2DROS* costmap_ros);
-
-      /**
        * @brief  Destructor
        */
       ~EBandPlanner();
 
       /**
        * @brief Initializes the elastic band class by accesing costmap and loading parameters
-       * @param name The name to give this instance of the trajectory planner
-       * @param costmap The cost map to use for assigning costs to trajectories
+       * @param node the lifecycle node (used for logging and clock)
+       * @param costmap_ros The cost map to use for assigning costs to trajectories
        */
-      void initialize(std::string name, costmap_2d::Costmap2DROS* costmap_ros);
+      void initialize(const rclcpp_lifecycle::LifecycleNode::SharedPtr& node,
+          std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros);
 
       /**
        * @brief Reconfigures the parameters of the planner
-       * @param config The dynamic reconfigure configuration
+       * @param config The new configuration
        */
-      void reconfigure(EBandPlannerConfig& config);
+      void setParameters(const EBandConfig& config);
 
       /**
        * @brief passes a reference to the eband visualization object which can be used to visualize the band optimization
        * @param pointer to visualization object
        */
-      void setVisualization(boost::shared_ptr<EBandVisualization> eband_visual);
+      void setVisualization(std::shared_ptr<EBandVisualization> eband_visual);
 
       /**
-       * @brief Set plan which shall be optimized to elastic band planner 
+       * @brief Set plan which shall be optimized to elastic band planner
        * @param global_plan The plan which shall be optimized
        * @return True if the plan was set successfully
        */
-      bool setPlan(const std::vector<geometry_msgs::PoseStamped>& global_plan);
+      bool setPlan(const std::vector<geometry_msgs::msg::PoseStamped>& global_plan);
 
       /**
        * @brief This transforms the refined band to a path again and outputs it
        * @param reference via which the path is passed to the caller
        * @return true if path could be handed over
        */
-      bool getPlan(std::vector<geometry_msgs::PoseStamped>& global_plan);
+      bool getPlan(std::vector<geometry_msgs::msg::PoseStamped>& global_plan);
 
       /**
        * @brief This outputs the elastic_band
@@ -140,7 +132,7 @@ namespace eband_local_planner{
        * @param pose of the robot which shall be connected to the band
        * @return true if pose could be connected
        */
-      bool addFrames(const std::vector<geometry_msgs::PoseStamped>& robot_pose, const AddAtPosition& add_frames_at);
+      bool addFrames(const std::vector<geometry_msgs::msg::PoseStamped>& robot_pose, const AddAtPosition& add_frames_at);
 
       /**
        * @brief cycles over the elastic band set before and optimizes it locally by minimizing an energy-function
@@ -157,10 +149,13 @@ namespace eband_local_planner{
 
     private:
       // pointer to external objects (do NOT delete object)
-      costmap_2d::Costmap2DROS* costmap_ros_; ///<@brief pointer to costmap
+      std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros_; ///<@brief pointer to costmap
+
+      // logging & time
+      rclcpp::Logger logger_{rclcpp::get_logger("eband_planner")};
+      rclcpp::Clock::SharedPtr clock_;
 
       // parameters
-      std::vector<double> acc_lim_; ///<@brief acceleration limits for translational and rotational motion
       int num_optim_iterations_; ///<@brief maximal number of iteration steps during optimization of band
       double internal_force_gain_; ///<@brief gain for internal forces ("Elasticity of Band")
       double external_force_gain_; ///<@brief gain for external forces ("Penalty on low distance to abstacles")
@@ -173,16 +168,15 @@ namespace eband_local_planner{
       double costmap_weight_; // the costmap weight or scaling factor
 
       // pointer to locally created objects (delete - except for smart-ptrs:)
-      base_local_planner::CostmapModel* world_model_; // local world model
-      boost::shared_ptr<EBandVisualization> eband_visual_; // pointer to visualization object
+      std::shared_ptr<EBandVisualization> eband_visual_; // pointer to visualization object
 
       // flags
       bool initialized_, visualization_;
 
       // data
-      std::vector<geometry_msgs::Point> footprint_spec_; // specification of robot footprint as vector of corner points
-      costmap_2d::Costmap2D* costmap_; // pointer to underlying costmap
-      std::vector<geometry_msgs::PoseStamped> global_plan_; // copy of the plan that shall be optimized
+      std::vector<geometry_msgs::msg::Point> footprint_spec_; // specification of robot footprint as vector of corner points
+      nav2_costmap_2d::Costmap2D* costmap_; // pointer to underlying costmap
+      std::vector<geometry_msgs::msg::PoseStamped> global_plan_; // copy of the plan that shall be optimized
       std::vector<Bubble> elastic_band_;
 
 
@@ -204,7 +198,7 @@ namespace eband_local_planner{
        * @param reference to the iterator pointing to the start of the intervall that shall be checked
        * @param reference to the iterator pointing to the end of the intervall that shall be checked
        * @return true if segment is valid (all gaps filled), falls if band is broken within this segment
-       */		
+       */
       bool removeAndFill(std::vector<Bubble>& band, std::vector<Bubble>::iterator& start_iter,std::vector<Bubble>::iterator& end_iter);
 
 
@@ -214,7 +208,7 @@ namespace eband_local_planner{
        * @param reference to the iterator pointing to the start of the intervall that shall be filled
        * @param reference to the iterator pointing to the end of the intervall that shall be filled
        * @return true if gap was successfully filled otherwise false (band broken)
-       */		
+       */
       bool fillGap(std::vector<Bubble>& band, std::vector<Bubble>::iterator& start_iter,std::vector<Bubble>::iterator& end_iter);
 
 
@@ -233,9 +227,9 @@ namespace eband_local_planner{
        * @param reference to number of bubble which shall be modified - number might be modified if additional bubbles are introduced to fill band
        * @param reference to band which shall be modified
        * @param forces and torques which shall be applied
-       * @return true if modified band valid, false if band is broken (one or more bubbles in collision) 
+       * @return true if modified band valid, false if band is broken (one or more bubbles in collision)
        */
-      bool applyForces(int bubble_num, std::vector<Bubble>& band, std::vector<geometry_msgs::WrenchStamped> forces);
+      bool applyForces(int bubble_num, std::vector<Bubble>& band, std::vector<geometry_msgs::msg::WrenchStamped> forces);
 
 
       /**
@@ -248,7 +242,7 @@ namespace eband_local_planner{
        * @return true if recursion successfully
        */
       bool moveApproximateEquilibrium(const int& bubble_num, const std::vector<Bubble>& band, Bubble& curr_bubble,
-          const geometry_msgs::WrenchStamped& curr_bubble_force, geometry_msgs::Twist& curr_step_width,
+          const geometry_msgs::msg::WrenchStamped& curr_bubble_force, geometry_msgs::msg::Twist& curr_step_width,
           const int& curr_recursion_depth);
 
 
@@ -261,7 +255,7 @@ namespace eband_local_planner{
        * @param reference to hand back the interpolated bubble's center
        * @return true if interpolation was successful
        */
-      bool interpolateBubbles(geometry_msgs::PoseStamped start_center, geometry_msgs::PoseStamped end_center, geometry_msgs::PoseStamped& interpolated_center);
+      bool interpolateBubbles(geometry_msgs::msg::PoseStamped start_center, geometry_msgs::msg::PoseStamped end_center, geometry_msgs::msg::PoseStamped& interpolated_center);
 
 
       /**
@@ -281,7 +275,7 @@ namespace eband_local_planner{
        * @param refernce to variable to pass distance to caller function
        * @return true if distance was successfully calculated
        */
-      bool calcBubbleDistance(geometry_msgs::Pose start_center_pose, geometry_msgs::Pose end_center_pose, double& distance);
+      bool calcBubbleDistance(geometry_msgs::msg::Pose start_center_pose, geometry_msgs::msg::Pose end_center_pose, double& distance);
 
 
       /**
@@ -291,7 +285,7 @@ namespace eband_local_planner{
        * @param reference to variable in wich the difference is stored as twist
        * @return true if difference was successfully calculated
        */
-      bool calcBubbleDifference(geometry_msgs::Pose start_center_pose, geometry_msgs::Pose end_center_pose, geometry_msgs::Twist& difference);
+      bool calcBubbleDifference(geometry_msgs::msg::Pose start_center_pose, geometry_msgs::msg::Pose end_center_pose, geometry_msgs::msg::Twist& difference);
 
 
       /**
@@ -300,7 +294,7 @@ namespace eband_local_planner{
        * @param reference to distance variable
        * @return True if successfully calculated distance false otherwise
        */
-      bool calcObstacleKinematicDistance(geometry_msgs::Pose center_pose, double& distance);
+      bool calcObstacleKinematicDistance(geometry_msgs::msg::Pose center_pose, double& distance);
 
 
       /**
@@ -311,7 +305,7 @@ namespace eband_local_planner{
        * @param reference to variable via which forces and torques are given back
        * @return true if forces were calculated successfully
        */
-      bool getForcesAt(int bubble_num, std::vector<Bubble> band, Bubble curr_bubble, geometry_msgs::WrenchStamped& forces);
+      bool getForcesAt(int bubble_num, std::vector<Bubble> band, Bubble curr_bubble, geometry_msgs::msg::WrenchStamped& forces);
 
 
       /**
@@ -322,7 +316,7 @@ namespace eband_local_planner{
        * @param reference to variable via which forces and torques are given back
        * @return true if forces were calculated successfully
        */
-      bool calcInternalForces(int bubble_num, std::vector<Bubble> band, Bubble curr_bubble, geometry_msgs::WrenchStamped& forces);
+      bool calcInternalForces(int bubble_num, std::vector<Bubble> band, Bubble curr_bubble, geometry_msgs::msg::WrenchStamped& forces);
 
 
       /**
@@ -332,7 +326,7 @@ namespace eband_local_planner{
        * @param reference to variable via which forces and torques are given back
        * @return true if forces were calculated successfully
        */
-      bool calcExternalForces(int bubble_num, Bubble curr_bubble, geometry_msgs::WrenchStamped& forces);
+      bool calcExternalForces(int bubble_num, Bubble curr_bubble, geometry_msgs::msg::WrenchStamped& forces);
 
 
       /**
@@ -341,7 +335,7 @@ namespace eband_local_planner{
        * @param reference to variable via which forces and torques are given back
        * @return true if forces were calculated successfully
        */
-      bool suppressTangentialForces(int bubble_num, std::vector<Bubble> band, geometry_msgs::WrenchStamped& forces);
+      bool suppressTangentialForces(int bubble_num, std::vector<Bubble> band, geometry_msgs::msg::WrenchStamped& forces);
 
 
       // type conversion
@@ -352,7 +346,7 @@ namespace eband_local_planner{
        * @param band is the resulting sequence of bubbles
        * @return true if path was successfully converted - band did not break
        */
-      bool convertPlanToBand(std::vector<geometry_msgs::PoseStamped> plan, std::vector<Bubble>& band);
+      bool convertPlanToBand(std::vector<geometry_msgs::msg::PoseStamped> plan, std::vector<Bubble>& band);
 
 
       /**
@@ -361,8 +355,8 @@ namespace eband_local_planner{
        * @param plan is the resulting sequence of stamped Poses
        * @return true if path was successfully converted - band did not break
        */
-      bool convertBandToPlan(std::vector<geometry_msgs::PoseStamped>& plan, std::vector<Bubble> band);
+      bool convertBandToPlan(std::vector<geometry_msgs::msg::PoseStamped>& plan, std::vector<Bubble> band);
 
   };
-};
-#endif
+}  // namespace eband_local_planner
+#endif  // EBAND_LOCAL_PLANNER__EBAND_LOCAL_PLANNER_HPP_

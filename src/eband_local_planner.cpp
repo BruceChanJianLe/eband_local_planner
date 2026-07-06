@@ -35,48 +35,37 @@
  * Author: Christian Connette
  *********************************************************************/
 
-#include <eband_local_planner/eband_local_planner.h>
+#include <eband_local_planner/eband_local_planner.hpp>
 
 
 namespace eband_local_planner{
 
 
-  EBandPlanner::EBandPlanner() : costmap_ros_(NULL), initialized_(false) {}
-
-
-  EBandPlanner::EBandPlanner(std::string name, costmap_2d::Costmap2DROS* costmap_ros)
-    : costmap_ros_(NULL), initialized_(false)
-  {
-    // initialize planner
-    initialize(name, costmap_ros);
-  }
+  EBandPlanner::EBandPlanner() : initialized_(false) {}
 
 
   EBandPlanner::~EBandPlanner()
   {
-    delete world_model_;
   }
 
 
-  void EBandPlanner::initialize(std::string name, costmap_2d::Costmap2DROS* costmap_ros)
+  void EBandPlanner::initialize(const rclcpp_lifecycle::LifecycleNode::SharedPtr& node,
+      std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros)
   {
     // check if the plugin is already initialized
     if(!initialized_)
     {
-      // copy adress of costmap (handed over from move_base via eband wrapper)
+      logger_ = node->get_logger();
+      clock_ = node->get_clock();
+
+      // copy adress of costmap (handed over from the controller server via eband wrapper)
       costmap_ros_ = costmap_ros;
 
       // get a pointer to the underlying costmap
       costmap_ = costmap_ros_->getCostmap();
 
-      // create world model from costmap
-      world_model_ = new base_local_planner::CostmapModel(*costmap_);
-
       // get footprint of the robot
       footprint_spec_ = costmap_ros_->getRobotFootprint();
-
-      // create Node Handle with name of plugin (as used in move_base for loading)
-      ros::NodeHandle pn("~/" + name);
 
       // clean up band
       elastic_band_.clear();
@@ -89,12 +78,11 @@ namespace eband_local_planner{
     }
     else
     {
-      ROS_WARN("This planner has already been initialized, doing nothing.");
+      RCLCPP_WARN(logger_, "This planner has already been initialized, doing nothing.");
     }
   }
 
-  void EBandPlanner::reconfigure(
-    eband_local_planner::EBandPlannerConfig& config)
+  void EBandPlanner::setParameters(const EBandConfig& config)
   {
     // connectivity checking
     min_bubble_overlap_ = config.eband_min_relative_overlap;
@@ -117,7 +105,7 @@ namespace eband_local_planner{
     costmap_weight_ = config.costmap_weight;
   }
 
-  void EBandPlanner::setVisualization(boost::shared_ptr<EBandVisualization> eband_visual)
+  void EBandPlanner::setVisualization(std::shared_ptr<EBandVisualization> eband_visual)
   {
     eband_visual_ = eband_visual;
 
@@ -125,12 +113,12 @@ namespace eband_local_planner{
   }
 
 
-  bool EBandPlanner::setPlan(const std::vector<geometry_msgs::PoseStamped>& global_plan)
+  bool EBandPlanner::setPlan(const std::vector<geometry_msgs::msg::PoseStamped>& global_plan)
   {
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("This planner has not been initialized, please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "This planner has not been initialized, please call initialize() before using this planner");
       return false;
     }
 
@@ -138,7 +126,7 @@ namespace eband_local_planner{
     // check if plan valid (minimum 2 frames)
     if(global_plan.size() < 2)
     {
-      ROS_ERROR("Attempt to pass empty path to optimization. Valid path needs to have at least 2 Frames. This one has %d.", ((int) global_plan.size()) );
+      RCLCPP_ERROR(logger_, "Attempt to pass empty path to optimization. Valid path needs to have at least 2 Frames. This one has %d.", ((int) global_plan.size()) );
       return false;
     }
     // copy plan to local member variable
@@ -148,56 +136,56 @@ namespace eband_local_planner{
     // check whether plan and costmap are in the same frame
     if(global_plan.front().header.frame_id != costmap_ros_->getGlobalFrameID())
     {
-      ROS_ERROR("Elastic Band expects plan for optimization in the %s frame, the plan was sent in the %s frame.",
+      RCLCPP_ERROR(logger_, "Elastic Band expects plan for optimization in the %s frame, the plan was sent in the %s frame.",
           costmap_ros_->getGlobalFrameID().c_str(), global_plan.front().header.frame_id.c_str());
       return false;
     }
 
 
     // convert frames in path into bubbles in band -> sets center of bubbles and calculates expansion
-    ROS_DEBUG("Converting Plan to Band");
+    RCLCPP_DEBUG(logger_, "Converting Plan to Band");
     if(!convertPlanToBand(global_plan_, elastic_band_))
     {
-      ROS_WARN("Conversion from plan to elastic band failed. Plan probably not collision free. Plan not set for optimization");
+      RCLCPP_WARN(logger_, "Conversion from plan to elastic band failed. Plan probably not collision free. Plan not set for optimization");
       // TODO try to do local repairs of band
       return false;
     }
 
 
     // close gaps and remove redundant bubbles
-    ROS_DEBUG("Refining Band");
+    RCLCPP_DEBUG(logger_, "Refining Band");
     if(!refineBand(elastic_band_))
     {
-      ROS_WARN("Band is broken. Could not close gaps in converted path. Path not set. Global replanning needed");
+      RCLCPP_WARN(logger_, "Band is broken. Could not close gaps in converted path. Path not set. Global replanning needed");
       return false;
     }
 
 
-    ROS_DEBUG("Refinement done - Band set.");
+    RCLCPP_DEBUG(logger_, "Refinement done - Band set.");
     return true;
   }
 
 
-  bool EBandPlanner::getPlan(std::vector<geometry_msgs::PoseStamped>& global_plan)
+  bool EBandPlanner::getPlan(std::vector<geometry_msgs::msg::PoseStamped>& global_plan)
   {
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("This planner has not been initialized, please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "This planner has not been initialized, please call initialize() before using this planner");
       return false;
     }
 
     // check if there is a band
     if(elastic_band_.empty())
     {
-      ROS_WARN("Band is empty. There was no path successfully set so far.");
+      RCLCPP_WARN(logger_, "Band is empty. There was no path successfully set so far.");
       return false;
     }
 
     // convert band to plan
     if(!convertBandToPlan(global_plan, elastic_band_))
     {
-      ROS_WARN("Conversion from Elastic Band to path failed.");
+      RCLCPP_WARN(logger_, "Conversion from Elastic Band to path failed.");
       return false;
     }
 
@@ -210,7 +198,7 @@ namespace eband_local_planner{
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("This planner has not been initialized, please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "This planner has not been initialized, please call initialize() before using this planner");
       return false;
     }
 
@@ -219,7 +207,7 @@ namespace eband_local_planner{
     // check if there is a band
     if(elastic_band_.empty())
     {
-      ROS_WARN("Band is empty.");
+      RCLCPP_WARN(logger_, "Band is empty.");
       return false;
     }
 
@@ -227,33 +215,33 @@ namespace eband_local_planner{
   }
 
 
-  bool EBandPlanner::addFrames(const std::vector<geometry_msgs::PoseStamped>& plan_to_add, const AddAtPosition& add_frames_at)
+  bool EBandPlanner::addFrames(const std::vector<geometry_msgs::msg::PoseStamped>& plan_to_add, const AddAtPosition& add_frames_at)
   {
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("This planner has not been initialized, please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "This planner has not been initialized, please call initialize() before using this planner");
       return false;
     }
 
     // check that there is a plan at all (minimum 1 frame in this case, as robot + goal = plan)
     if(elastic_band_.size() < 1)
     {
-      ROS_WARN("Attempt to connect path to empty band. path not connected. Use SetPath instead");
+      RCLCPP_WARN(logger_, "Attempt to connect path to empty band. path not connected. Use SetPath instead");
       return false;
     }
 
     //check that plan which shall be added is not empty
     if(plan_to_add.empty())
     {
-      ROS_WARN("Attempt to connect empty path to band. Nothing to do here.");
+      RCLCPP_WARN(logger_, "Attempt to connect empty path to band. Nothing to do here.");
       return false;
     }
 
     // check whether plan and costmap are in the same frame
     if(plan_to_add.at(0).header.frame_id != costmap_ros_->getGlobalFrameID())
     {
-      ROS_ERROR("Elastic Band expects robot pose for optimization in the %s frame, the pose was sent in the %s frame.",
+      RCLCPP_ERROR(logger_, "Elastic Band expects robot pose for optimization in the %s frame, the pose was sent in the %s frame.",
           costmap_ros_->getGlobalFrameID().c_str(), plan_to_add.at(0).header.frame_id.c_str());
       return false;
     }
@@ -263,14 +251,14 @@ namespace eband_local_planner{
     std::vector<Bubble> band_to_add;
     if(!convertPlanToBand(plan_to_add, band_to_add))
     {
-      ROS_DEBUG("Conversion from plan to elastic band failed. Plan not appended");
+      RCLCPP_DEBUG(logger_, "Conversion from plan to elastic band failed. Plan not appended");
       // TODO try to do local repairs of band
       return false;
     }
 
 
     // connect frames to existing band
-    ROS_DEBUG("Checking for connections between current band and new bubbles");
+    RCLCPP_DEBUG(logger_, "Checking for connections between current band and new bubbles");
     bool connected = false;
     int bubble_connect = -1;
     if(add_frames_at == add_front)
@@ -312,19 +300,19 @@ namespace eband_local_planner{
 
     if(connected)
     {
-      ROS_DEBUG("Connections found - composing new band by connecting new frames to bubble %d", bubble_connect);
+      RCLCPP_DEBUG(logger_, "Connections found - composing new band by connecting new frames to bubble %d", bubble_connect);
       if(add_frames_at == add_front)
       {
         // compose new vector by appending elastic_band to new frames
         tmp_iter1 = elastic_band_.begin() + bubble_connect;
-        ROS_ASSERT( (tmp_iter1 >= elastic_band_.begin()) && (tmp_iter1 < elastic_band_.end()) );
+        assert( (tmp_iter1 >= elastic_band_.begin()) && (tmp_iter1 < elastic_band_.end()) );
         tmp_band.insert(tmp_band.end(), tmp_iter1, elastic_band_.end());
       }
       else
       {
         // compose new vector by pre-appending elastic_band to new frames
         tmp_iter1 = elastic_band_.begin() + bubble_connect + 1; // +1 - as insert only appends [start, end)
-        ROS_ASSERT( (tmp_iter1 > elastic_band_.begin()) && (tmp_iter1 <= elastic_band_.end()) );
+        assert( (tmp_iter1 > elastic_band_.begin()) && (tmp_iter1 <= elastic_band_.end()) );
         tmp_band.insert(tmp_band.begin(), elastic_band_.begin(), tmp_iter1);
       }
 
@@ -334,7 +322,7 @@ namespace eband_local_planner{
     }
 
     // otherwise, we need to do some more work - add complete band to tmp_band
-    ROS_DEBUG("No direct connection found - Composing tmp band and trying to fill gap");
+    RCLCPP_DEBUG(logger_, "No direct connection found - Composing tmp band and trying to fill gap");
     if(add_frames_at == add_front)
     {
       // compose new vector by appending elastic_band to new frames
@@ -353,13 +341,13 @@ namespace eband_local_planner{
     }
 
     // just in case
-    ROS_ASSERT( tmp_iter1 >= tmp_band.begin() );
-    ROS_ASSERT( tmp_iter2 < tmp_band.end() );
-    ROS_ASSERT( tmp_iter1 < tmp_iter2 );
+    assert( tmp_iter1 >= tmp_band.begin() );
+    assert( tmp_iter2 < tmp_band.end() );
+    assert( tmp_iter1 < tmp_iter2 );
     if(!fillGap(tmp_band, tmp_iter1, tmp_iter2))
     {
       // we could not connect band and robot at its current position
-      ROS_DEBUG("Could not connect robot pose to band - Failed to fill gap.");
+      RCLCPP_DEBUG(logger_, "Could not connect robot pose to band - Failed to fill gap.");
       return false;
     }
 
@@ -375,26 +363,26 @@ namespace eband_local_planner{
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("This planner has not been initialized, please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "This planner has not been initialized, please call initialize() before using this planner");
       return false;
     }
 
     // check if there is a band
     if(elastic_band_.empty())
     {
-      ROS_ERROR("Band is empty. Probably Band has not been set yet");
+      RCLCPP_ERROR(logger_, "Band is empty. Probably Band has not been set yet");
       return false;
     }
 
     // call optimization with member elastic_band_
-    ROS_DEBUG("Starting optimization of band");
+    RCLCPP_DEBUG(logger_, "Starting optimization of band");
     if(!optimizeBand(elastic_band_))
     {
-      ROS_DEBUG("Aborting Optimization. Changes discarded.");
+      RCLCPP_DEBUG(logger_, "Aborting Optimization. Changes discarded.");
       return false;
     }
 
-    ROS_DEBUG("Elastic Band - Optimization successfull!");
+    RCLCPP_DEBUG(logger_, "Elastic Band - Optimization successfull!");
     return true;
   }
 
@@ -404,14 +392,14 @@ namespace eband_local_planner{
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("This planner has not been initialized, please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "This planner has not been initialized, please call initialize() before using this planner");
       return false;
     }
 
     // check whether band and costmap are in the same frame
     if(band.front().center.header.frame_id != costmap_ros_->getGlobalFrameID())
     {
-      ROS_ERROR("Elastic Band expects plan for optimization in the %s frame, the plan was sent in the %s frame.",
+      RCLCPP_ERROR(logger_, "Elastic Band expects plan for optimization in the %s frame, the plan was sent in the %s frame.",
           costmap_ros_->getGlobalFrameID().c_str(), band.front().center.header.frame_id.c_str());
       return false;
     }
@@ -422,7 +410,7 @@ namespace eband_local_planner{
       // update Size of Bubbles in band by calculating Dist to nearest Obstacle [depends kinematic, environment]
       if(!calcObstacleKinematicDistance(band.at(i).center.pose, distance))
       {
-        ROS_DEBUG("Optimization (Elastic Band) - Calculation of Distance failed. Frame %d of %d Probably outside map coordinates.",
+        RCLCPP_DEBUG(logger_, "Optimization (Elastic Band) - Calculation of Distance failed. Frame %d of %d Probably outside map coordinates.",
             i, ((int) band.size()) );
         return false;
       }
@@ -430,7 +418,7 @@ namespace eband_local_planner{
       if(distance == 0.0)
       {
         // frame must not be immediately in collision -> otherwise calculation of gradient will later be invalid
-        ROS_DEBUG("Optimization (Elastic Band) - Calculation of Distance failed. Frame %d of %d in collision. Plan invalid. Trying to refine band.",
+        RCLCPP_DEBUG(logger_, "Optimization (Elastic Band) - Calculation of Distance failed. Frame %d of %d in collision. Plan invalid. Trying to refine band.",
             i, ((int) band.size()) );
         // TODO if frame in collision try to repair band instead of aborting everything
         return false;
@@ -442,7 +430,7 @@ namespace eband_local_planner{
     // close gaps and remove redundant bubbles
     if(!refineBand(band))
     {
-      ROS_DEBUG("Elastic Band is broken. Could not close gaps in band. Global replanning needed.");
+      RCLCPP_DEBUG(logger_, "Elastic Band is broken. Could not close gaps in band. Global replanning needed.");
       return false;
     }
 
@@ -452,12 +440,12 @@ namespace eband_local_planner{
     // now optimize iteratively (for instance by miminizing the energy-function of the full system)
     for(int i = 0; i < num_optim_iterations_; i++)
     {
-      ROS_DEBUG("Inside optimization: Cycle no %d", i);
+      RCLCPP_DEBUG(logger_, "Inside optimization: Cycle no %d", i);
 
       // calculate forces and apply changes
       if(!modifyBandArtificialForce(tmp_band))
       {
-        ROS_DEBUG("Optimization failed while trying to modify Band.");
+        RCLCPP_DEBUG(logger_, "Optimization failed while trying to modify Band.");
         // something went wrong -> discard changes and stop process
         return false;
       }
@@ -465,7 +453,7 @@ namespace eband_local_planner{
       // check whether band still valid - refine if neccesarry
       if(!refineBand(tmp_band))
       {
-        ROS_DEBUG("Optimization failed while trying to refine modified band");
+        RCLCPP_DEBUG(logger_, "Optimization failed while trying to refine modified band");
         // modified band is not valid anymore -> discard changes and stop process
         return false;
       }
@@ -484,14 +472,14 @@ namespace eband_local_planner{
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("This planner has not been initialized, please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "This planner has not been initialized, please call initialize() before using this planner");
       return false;
     }
 
     // check if band valid (minimum 2 bubbles)
     if(band.size() < 2)
     {
-      ROS_WARN("Attempt to convert empty band to plan. Valid band needs to have at least 2 Frames. This one has %d.", ((int) band.size()) );
+      RCLCPP_WARN(logger_, "Attempt to convert empty band to plan. Valid band needs to have at least 2 Frames. This one has %d.", ((int) band.size()) );
       return false;
     }
 
@@ -508,11 +496,11 @@ namespace eband_local_planner{
     success = removeAndFill(tmp_band, start_iter, end_iter);
 
     if(!success)
-      ROS_DEBUG("Band is broken. Could not close gaps.");
+      RCLCPP_DEBUG(logger_, "Band is broken. Could not close gaps.");
     else
     {
 #ifdef DEBUG_EBAND_
-      ROS_DEBUG("Recursive filling and removing DONE");
+      RCLCPP_DEBUG(logger_, "Recursive filling and removing DONE");
 #endif
       band = tmp_band;
     }
@@ -532,13 +520,13 @@ namespace eband_local_planner{
     int debug_dist_start, debug_dist_iters;
     debug_dist_start = std::distance(band.begin(), start_iter);
     debug_dist_iters = std::distance(start_iter, end_iter);
-    ROS_DEBUG("Refining Recursive - Check if Bubbles %d and %d overlapp. Total size of band %d.", debug_dist_start, (debug_dist_start + debug_dist_iters), ((int) band.size()) );
+    RCLCPP_DEBUG(logger_, "Refining Recursive - Check if Bubbles %d and %d overlapp. Total size of band %d.", debug_dist_start, (debug_dist_start + debug_dist_iters), ((int) band.size()) );
 #endif
 
     // check that iterators are still valid
-    ROS_ASSERT( start_iter >= band.begin() );
-    ROS_ASSERT( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
-    ROS_ASSERT( start_iter < end_iter );
+    assert( start_iter >= band.begin() );
+    assert( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
+    assert( start_iter < end_iter );
 
     // check whether start and end bubbles of this intervall overlap
     overlap = checkOverlap(*start_iter, *end_iter);
@@ -547,14 +535,14 @@ namespace eband_local_planner{
     {
 
 #ifdef DEBUG_EBAND_
-      ROS_DEBUG("Refining Recursive - Bubbles overlapp, check for redundancies");
+      RCLCPP_DEBUG(logger_, "Refining Recursive - Bubbles overlapp, check for redundancies");
 #endif
 
       // if there are bubbles between start and end of intervall remove them (they are redundant as start and end of intervall do overlap)
       if((start_iter + 1) < end_iter)
       {
 #ifdef DEBUG_EBAND_
-        ROS_DEBUG("Refining Recursive - Bubbles overlapp, removing Bubbles %d to %d.", (debug_dist_start + 1), (debug_dist_start + debug_dist_iters -1));
+        RCLCPP_DEBUG(logger_, "Refining Recursive - Bubbles overlapp, removing Bubbles %d to %d.", (debug_dist_start + 1), (debug_dist_start + debug_dist_iters -1));
 #endif
 
         // erase bubbles between start and end (but not start and end themself) and get new iterator to end (old one is invalid)
@@ -565,7 +553,7 @@ namespace eband_local_planner{
       }
 
 #ifdef DEBUG_EBAND_
-      ROS_DEBUG("Refining Recursive - Bubbles overlapp - DONE");
+      RCLCPP_DEBUG(logger_, "Refining Recursive - Bubbles overlapp - DONE");
 #endif
 
       // we are done here (leaf of this branch is reached)
@@ -577,7 +565,7 @@ namespace eband_local_planner{
     if((start_iter + 1) < end_iter)
     {
 #ifdef DEBUG_EBAND_
-      ROS_DEBUG("Refining Recursive - Bubbles do not overlapp, go one recursion deeper");
+      RCLCPP_DEBUG(logger_, "Refining Recursive - Bubbles do not overlapp, go one recursion deeper");
 #endif
 
       // split remaining sequence of bubbles
@@ -591,9 +579,9 @@ namespace eband_local_planner{
       diff_int = (int) std::distance(tmp_iter, end_iter);
 
       // after all this arithmetics - check that iterators are still valid
-      ROS_ASSERT( start_iter >= band.begin() );
-      ROS_ASSERT( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
-      ROS_ASSERT( start_iter < end_iter );
+      assert( start_iter >= band.begin() );
+      assert( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
+      assert( start_iter < end_iter );
 
 
       // and call removeAndFill recursively for the left intervall
@@ -608,9 +596,9 @@ namespace eband_local_planner{
       end_iter = tmp_iter + diff_int;
 
       // check that iterators are still valid - one more time
-      ROS_ASSERT( start_iter >= band.begin() );
-      ROS_ASSERT( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
-      ROS_ASSERT( (start_iter < tmp_iter) && (tmp_iter < end_iter) );
+      assert( start_iter >= band.begin() );
+      assert( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
+      assert( (start_iter < tmp_iter) && (tmp_iter < end_iter) );
 
 
       // o.k. we are done with left hand intervall now do the same for the right hand intervall
@@ -626,9 +614,9 @@ namespace eband_local_planner{
       start_iter = tmp_iter - diff_int;
 
       // check that iterators are still valid - almost done
-      ROS_ASSERT( start_iter >= band.begin() );
-      ROS_ASSERT( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
-      ROS_ASSERT( (start_iter < tmp_iter) && (tmp_iter < end_iter) );
+      assert( start_iter >= band.begin() );
+      assert( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
+      assert( (start_iter < tmp_iter) && (tmp_iter < end_iter) );
 
 
       // we reached the leaf but we are not yet done
@@ -638,7 +626,7 @@ namespace eband_local_planner{
       if(checkOverlap(*(tmp_iter-1), *(tmp_iter+1)))
       {
 #ifdef DEBUG_EBAND_
-        ROS_DEBUG("Refining Recursive - Removing middle bubble");
+        RCLCPP_DEBUG(logger_, "Refining Recursive - Removing middle bubble");
 #endif
 
         // again: get distance between (tmp_iter + 1) and end_iter, (+1 because we will erase tmp_iter itself)
@@ -650,12 +638,12 @@ namespace eband_local_planner{
       }
 
       // check that iterators are still valid - almost almost
-      ROS_ASSERT( start_iter >= band.begin() );
-      ROS_ASSERT( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
-      ROS_ASSERT( start_iter < end_iter );
+      assert( start_iter >= band.begin() );
+      assert( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
+      assert( start_iter < end_iter );
 
 #ifdef DEBUG_EBAND_
-      ROS_DEBUG("Refining Recursive - Bubbles do not overlapp, go one recursion deeper DONE");
+      RCLCPP_DEBUG(logger_, "Refining Recursive - Bubbles do not overlapp, go one recursion deeper DONE");
 #endif
 
       //now we are done with this case
@@ -664,19 +652,19 @@ namespace eband_local_planner{
 
 
 #ifdef DEBUG_EBAND_
-    ROS_DEBUG("Refining Recursive - Gap detected, fill recursive");
+    RCLCPP_DEBUG(logger_, "Refining Recursive - Gap detected, fill recursive");
 #endif
 
     // last possible case -> bubbles do not overlap AND there are nor bubbles in between -> try to fill gap recursively
     if(!fillGap(band, start_iter, end_iter))
     {
       // band is broken in this intervall and could not be fixed (this should only be called on a leaf, so we put a log_out here;)
-      ROS_DEBUG("Failed to fill gap between bubble %d and %d.", (int) distance(band.begin(), start_iter), (int) distance(band.begin(), end_iter) );
+      RCLCPP_DEBUG(logger_, "Failed to fill gap between bubble %d and %d.", (int) distance(band.begin(), start_iter), (int) distance(band.begin(), end_iter) );
       return false;
     }
 
 #ifdef DEBUG_EBAND_
-    ROS_DEBUG("Refining Recursive - Gap detected, fill recursive DONE");
+    RCLCPP_DEBUG(logger_, "Refining Recursive - Gap detected, fill recursive DONE");
 #endif
 
     // we could fill the gap (reached leaf of this branch)
@@ -692,18 +680,18 @@ namespace eband_local_planner{
     // instantiate local variables
     double distance = 0.0;
     Bubble interpolated_bubble;
-    geometry_msgs::PoseStamped interpolated_center;
+    geometry_msgs::msg::PoseStamped interpolated_center;
     std::vector<Bubble>::iterator tmp_iter;
     int diff_int, start_num, end_num;
 
     // make sure this method was called for a valid element in the forces or bubbles vector
-    ROS_ASSERT( start_iter >= band.begin() );
-    ROS_ASSERT( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
-    ROS_ASSERT( start_iter < end_iter );
+    assert( start_iter >= band.begin() );
+    assert( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
+    assert( start_iter < end_iter );
 
 
 #ifdef DEBUG_EBAND_
-    ROS_DEBUG("Fill recursive - interpolate");
+    RCLCPP_DEBUG(logger_, "Fill recursive - interpolate");
 #endif
 
     // interpolate between bubbles [depends kinematic]
@@ -712,13 +700,13 @@ namespace eband_local_planner{
       // interpolation failed (for whatever reason), so return with false
       start_num = std::distance(band.begin(), start_iter);
       end_num = std::distance(band.begin(), end_iter);
-      ROS_DEBUG("Interpolation failed while trying to fill gap between bubble %d and %d.", start_num, end_num);
+      RCLCPP_DEBUG(logger_, "Interpolation failed while trying to fill gap between bubble %d and %d.", start_num, end_num);
       return false;
     }
 
 
 #ifdef DEBUG_EBAND_
-    ROS_DEBUG("Fill recursive - calc expansion of interpolated bubble");
+    RCLCPP_DEBUG(logger_, "Fill recursive - calc expansion of interpolated bubble");
 #endif
 
     // calc Size of Bubbles by calculating Dist to nearest Obstacle [depends kinematic, environment]
@@ -727,7 +715,7 @@ namespace eband_local_planner{
       // pose probably outside map coordinates
       start_num = std::distance(band.begin(), start_iter);
       end_num = std::distance(band.begin(), end_iter);
-      ROS_DEBUG("Calculation of Distance failed for interpolated bubble - failed to fill gap between bubble %d and %d.", start_num, end_num);
+      RCLCPP_DEBUG(logger_, "Calculation of Distance failed for interpolated bubble - failed to fill gap between bubble %d and %d.", start_num, end_num);
       return false;
     }
 
@@ -736,14 +724,14 @@ namespace eband_local_planner{
       // band broken! frame must not be immediately in collision -> otherwise calculation of gradient will later be invalid
       start_num = std::distance(band.begin(), start_iter);
       end_num = std::distance(band.begin(), end_iter);
-      ROS_DEBUG("Interpolated Bubble in Collision - failed to fill gap between bubble %d and %d.", start_num, end_num);
+      RCLCPP_DEBUG(logger_, "Interpolated Bubble in Collision - failed to fill gap between bubble %d and %d.", start_num, end_num);
       // TODO this means only that there is an obstacle on the direct interconnection between the bubbles - think about repair or rescue strategies -
       return false;
     }
 
 
 #ifdef DEBUG_EBAND_
-    ROS_DEBUG("Fill recursive - inserting interpolated bubble at (%f, %f), with expansion %f", interpolated_center.pose.position.x, interpolated_center.pose.position.y, distance);
+    RCLCPP_DEBUG(logger_, "Fill recursive - inserting interpolated bubble at (%f, %f), with expansion %f", interpolated_center.pose.position.x, interpolated_center.pose.position.y, distance);
 #endif
 
     // insert bubble and assign center and expansion
@@ -756,13 +744,13 @@ namespace eband_local_planner{
     end_iter = tmp_iter + 1;
 
     // check that iterators are still valid - just in case :)
-    ROS_ASSERT( start_iter >= band.begin() );
-    ROS_ASSERT( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
-    ROS_ASSERT( (start_iter < tmp_iter) && (tmp_iter < end_iter) );
+    assert( start_iter >= band.begin() );
+    assert( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
+    assert( (start_iter < tmp_iter) && (tmp_iter < end_iter) );
 
 
 #ifdef DEBUG_EBAND_
-    ROS_DEBUG("Fill recursive - check overlap interpolated bubble and first bubble");
+    RCLCPP_DEBUG(logger_, "Fill recursive - check overlap interpolated bubble and first bubble");
 #endif
 
     // we have now two intervalls (left and right of inserted bubble) which need to be checked again and filled if neccessary
@@ -770,7 +758,7 @@ namespace eband_local_planner{
     {
 
 #ifdef DEBUG_EBAND
-      ROS_DEBUG("Fill recursive - gap btw. interpolated and first bubble - fill recursive");
+      RCLCPP_DEBUG(logger_, "Fill recursive - gap btw. interpolated and first bubble - fill recursive");
 #endif
 
       // gap in left intervall -> try to fill
@@ -784,20 +772,20 @@ namespace eband_local_planner{
     }
 
     // check that iterators are still valid - just in case :)
-    ROS_ASSERT( start_iter >= band.begin() );
-    ROS_ASSERT( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
-    ROS_ASSERT( (start_iter < tmp_iter) && (tmp_iter < end_iter) );
+    assert( start_iter >= band.begin() );
+    assert( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
+    assert( (start_iter < tmp_iter) && (tmp_iter < end_iter) );
 
 
 #ifdef DEBUG_EBAND_
-    ROS_DEBUG("Fill recursive - check overlap interpolated bubble and second bubble");
+    RCLCPP_DEBUG(logger_, "Fill recursive - check overlap interpolated bubble and second bubble");
 #endif
 
     if(!checkOverlap(*tmp_iter, *end_iter))
     {
 
 #ifdef DEBUG_EBAND_
-      ROS_DEBUG("Fill recursive - gap btw. interpolated and second bubble - fill recursive");
+      RCLCPP_DEBUG(logger_, "Fill recursive - gap btw. interpolated and second bubble - fill recursive");
 #endif
 
       // get distance between start_iter and tmp_iter before filling right intervall (in case of reallocation of vector)
@@ -814,13 +802,13 @@ namespace eband_local_planner{
     }
 
     // check that iterators are still valid - just in case :)
-    ROS_ASSERT( start_iter >= band.begin() );
-    ROS_ASSERT( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
-    ROS_ASSERT( (start_iter < tmp_iter) && (tmp_iter < end_iter) );
+    assert( start_iter >= band.begin() );
+    assert( end_iter < band.end() ); // "<" because .end() points _behind_ last element of vector
+    assert( (start_iter < tmp_iter) && (tmp_iter < end_iter) );
 
 
 #ifdef DEBUG_EBAND_
-    ROS_DEBUG("Fill recursive - gap closed");
+    RCLCPP_DEBUG(logger_, "Fill recursive - gap closed");
 #endif
 
     // bubbles overlap, iterators are kept valid -> done
@@ -834,7 +822,7 @@ namespace eband_local_planner{
   {
     if(band.empty())
     {
-      ROS_ERROR("Trying to modify an empty band.");
+      RCLCPP_ERROR(logger_, "Trying to modify an empty band.");
       return false;
     }
 
@@ -844,8 +832,8 @@ namespace eband_local_planner{
       return true;
     }
 
-    std::vector<geometry_msgs::WrenchStamped> internal_forces, external_forces, forces;
-    geometry_msgs::WrenchStamped wrench;
+    std::vector<geometry_msgs::msg::WrenchStamped> internal_forces, external_forces, forces;
+    geometry_msgs::msg::WrenchStamped wrench;
 
 #ifdef DEBUG_EBAND_
     //publish original band
@@ -854,7 +842,7 @@ namespace eband_local_planner{
 #endif
 
     // init variables to calm down debug warnings
-    wrench.header.stamp = ros::Time::now();
+    wrench.header.stamp = clock_->now();
     wrench.header.frame_id = band[0].center.header.frame_id;
     wrench.wrench.force.x = 0.0;
     wrench.wrench.force.y = 0.0;
@@ -870,24 +858,24 @@ namespace eband_local_planner{
     // instantiate variables for timing
     //ros::Time time_stamp1, time_stamp2;
     //ros::Duration duration;
-    //time_stamp1 = ros::Time::now();
+    //time_stamp1 = clock_->now();
 
     // due to refinement band might change its size -> use while loop
     int i = 1;
     bool forward = true; // cycle 1xforwards and 1xbackwards through band
     while( (i>0) && (i < ((int) band.size() - 1)) )
     {
-      ROS_DEBUG("Modifying bubble %d.", i);
+      RCLCPP_DEBUG(logger_, "Modifying bubble %d.", i);
 
 
 #ifdef DEBUG_EBAND_
-      ROS_DEBUG("Calculating internal force for bubble %d.", i);
+      RCLCPP_DEBUG(logger_, "Calculating internal force for bubble %d.", i);
 #endif
 
       if(!calcInternalForces(i, band, band.at(i), internal_forces.at(i)))
       {
         // calculation of internal forces failed - stopping optimization
-        ROS_DEBUG("Calculation of internal forces failed");
+        RCLCPP_DEBUG(logger_, "Calculation of internal forces failed");
         return false;
       }
 
@@ -896,7 +884,7 @@ namespace eband_local_planner{
         // publish internal forces
         eband_visual_->publishForce("internal_forces", i, eband_visual_->blue, internal_forces[i], band[i]);
       // Log out debug info about next step
-      ROS_DEBUG("Calculating external force for bubble %d.", i);
+      RCLCPP_DEBUG(logger_, "Calculating external force for bubble %d.", i);
 #endif
 
 
@@ -904,7 +892,7 @@ namespace eband_local_planner{
       if(!calcExternalForces(i, band.at(i), external_forces.at(i)))
       {
         // calculation of External Forces failed - stopping optimization
-        ROS_DEBUG("Calculation of external forces failed");
+        RCLCPP_DEBUG(logger_, "Calculation of external forces failed");
         return false;
       }
 
@@ -913,7 +901,7 @@ namespace eband_local_planner{
         //publish external forces
         eband_visual_->publishForce("external_forces", i, eband_visual_->red, external_forces[i], band[i]);
       // Log out debug info about next step
-      ROS_DEBUG("Superposing internal and external forces");
+      RCLCPP_DEBUG(logger_, "Superposing internal and external forces");
 #endif
 
 
@@ -927,14 +915,14 @@ namespace eband_local_planner{
       forces.at(i).wrench.torque.z = internal_forces.at(i).wrench.torque.z + external_forces.at(i).wrench.torque.z;
 
 #ifdef DEBUG_EBAND_
-      ROS_DEBUG("Superpose forces: (x, y, theta) = (%f, %f, %f)", forces.at(i).wrench.force.x, forces.at(i).wrench.force.y, forces.at(i).wrench.torque.z);
-      ROS_DEBUG("Supressing tangential forces");
+      RCLCPP_DEBUG(logger_, "Superpose forces: (x, y, theta) = (%f, %f, %f)", forces.at(i).wrench.force.x, forces.at(i).wrench.force.y, forces.at(i).wrench.torque.z);
+      RCLCPP_DEBUG(logger_, "Supressing tangential forces");
 #endif
 
       if(!suppressTangentialForces(i, band, forces.at(i)))
       {
         // suppression of tangential forces failed
-        ROS_DEBUG("Supression of tangential forces failed");
+        RCLCPP_DEBUG(logger_, "Supression of tangential forces failed");
         return false;
       }
 
@@ -945,11 +933,11 @@ namespace eband_local_planner{
 #endif
 
 
-      ROS_DEBUG("Applying forces to modify band");
+      RCLCPP_DEBUG(logger_, "Applying forces to modify band");
       if(!applyForces(i, band, forces))
       {
         // band invalid
-        ROS_DEBUG("Band is invalid - Stopping Modification");
+        RCLCPP_DEBUG(logger_, "Band is invalid - Stopping Modification");
         return false;
       }
 
@@ -958,7 +946,7 @@ namespace eband_local_planner{
       {
         // publish band with changed bubble at resulting position
         eband_visual_->publishBand("bubbles", band);
-        ros::Duration(0.01).sleep();
+        rclcpp::sleep_for(std::chrono::milliseconds(10));
       }
 #endif
 
@@ -972,7 +960,7 @@ namespace eband_local_planner{
           // reached end of band - start backwards cycle until at start again - then stop
           forward = false;
           i--;
-          ROS_DEBUG("Optimization Elastic Band - Forward cycle done, starting backward cycle");
+          RCLCPP_DEBUG(logger_, "Optimization Elastic Band - Forward cycle done, starting backward cycle");
         }
       }
       else
@@ -985,7 +973,7 @@ namespace eband_local_planner{
   }
 
 
-  bool EBandPlanner::applyForces(int bubble_num, std::vector<Bubble>& band, std::vector<geometry_msgs::WrenchStamped> forces)
+  bool EBandPlanner::applyForces(int bubble_num, std::vector<Bubble>& band, std::vector<geometry_msgs::msg::WrenchStamped> forces)
   {
     //cycle over all bubbles except first and last (these are fixed)
     if(band.size() <= 2)
@@ -994,9 +982,9 @@ namespace eband_local_planner{
       return true;
     }
 
-    geometry_msgs::Pose2D bubble_pose2D, new_bubble_pose2D;
-    geometry_msgs::Pose bubble_pose, new_bubble_pose;
-    geometry_msgs::Twist bubble_jump;
+    geometry_msgs::msg::Pose2D bubble_pose2D, new_bubble_pose2D;
+    geometry_msgs::msg::Pose bubble_pose, new_bubble_pose;
+    geometry_msgs::msg::Twist bubble_jump;
     Bubble new_bubble = band.at(bubble_num);
     double distance;
 
@@ -1025,7 +1013,7 @@ namespace eband_local_planner{
     new_bubble.center.pose = new_bubble_pose;
 
 #ifdef DEBUG_EBAND_
-    ROS_DEBUG("Try moving bubble %d at (%f, %f, %f) by (%f, %f, %f).", bubble_num, bubble_pose2D.x, bubble_pose2D.y, bubble_pose2D.theta,
+    RCLCPP_DEBUG(logger_, "Try moving bubble %d at (%f, %f, %f) by (%f, %f, %f).", bubble_num, bubble_pose2D.x, bubble_pose2D.y, bubble_pose2D.theta,
         bubble_jump.linear.x, bubble_jump.linear.y, bubble_jump.angular.z);
 #endif
 
@@ -1035,7 +1023,7 @@ namespace eband_local_planner{
     // recalc expansion of bubble -> calc Size of Bubbles by calculating Dist to nearest Obstacle [depends kinematic, environment]
     if(!calcObstacleKinematicDistance(new_bubble_pose, distance))
     {
-      ROS_DEBUG("Calculation of Distance failed. Frame %d of %d Probably outside map. Discarding Changes", bubble_num, ((int) band.size()) );
+      RCLCPP_DEBUG(logger_, "Calculation of Distance failed. Frame %d of %d Probably outside map. Discarding Changes", bubble_num, ((int) band.size()) );
 
 #ifdef DEBUG_EBAND_
       if(visualization_)
@@ -1049,7 +1037,7 @@ namespace eband_local_planner{
     if(distance <= tiny_bubble_expansion_)
     {
       // frame must not be immediately in collision -> otherwise calculation of gradient will later be invalid
-      ROS_DEBUG("Calculation of Distance failed. Frame %d of %d in collision. Plan invalid. Discarding Changes", bubble_num, ((int) band.size()) );
+      RCLCPP_DEBUG(logger_, "Calculation of Distance failed. Frame %d of %d in collision. Plan invalid. Discarding Changes", bubble_num, ((int) band.size()) );
 
 #ifdef DEBUG_EBAND_
       if(visualization_)
@@ -1066,18 +1054,18 @@ namespace eband_local_planner{
 
     // check whether step was reasonable
 
-    geometry_msgs::WrenchStamped new_bubble_force = forces.at(bubble_num);
+    geometry_msgs::msg::WrenchStamped new_bubble_force = forces.at(bubble_num);
 
     // check whether we get a valid force calculation here
     if(!getForcesAt(bubble_num, band, new_bubble, new_bubble_force))
     {
       // error during calculation of forces for the new position - discard changes
-      ROS_DEBUG("Cannot calculate forces on bubble %d at new position - discarding changes", bubble_num);
+      RCLCPP_DEBUG(logger_, "Cannot calculate forces on bubble %d at new position - discarding changes", bubble_num);
       return true;
     }
 
 #ifdef DEBUG_EBAND_
-    ROS_DEBUG("Check for zero-crossings in force on bubble %d", bubble_num);
+    RCLCPP_DEBUG(logger_, "Check for zero-crossings in force on bubble %d", bubble_num);
 #endif
 
     // check for zero-crossings in the force-vector
@@ -1091,7 +1079,7 @@ namespace eband_local_planner{
     // if sign changes and ...
     if(checksum_zero < 0.0)
     {
-      ROS_DEBUG("Detected zero-crossings in force on bubble %d. Checking total change in force.", bubble_num);
+      RCLCPP_DEBUG(logger_, "Detected zero-crossings in force on bubble %d. Checking total change in force.", bubble_num);
       // check the absolute values of the two vectors
       abs_new_force = sqrt( (new_bubble_force.wrench.force.x * new_bubble_force.wrench.force.x) +
           (new_bubble_force.wrench.force.y * new_bubble_force.wrench.force.y) +
@@ -1103,12 +1091,12 @@ namespace eband_local_planner{
       // force still has a significant high value (> ~75% of old force by default)
       if( (abs_new_force > equilibrium_relative_overshoot_ * abs_old_force) && (abs_new_force > significant_force_) )
       {
-        ROS_DEBUG("Detected significante change in force (%f to %f) on bubble %d. Entering Recursive Approximation.", abs_old_force, abs_new_force, bubble_num);
+        RCLCPP_DEBUG(logger_, "Detected significante change in force (%f to %f) on bubble %d. Entering Recursive Approximation.", abs_old_force, abs_new_force, bubble_num);
         // o.k. now we really have to take a closer look -> start recursive approximation to equilibrium-point
         int curr_recursion_depth = 0;
-        geometry_msgs::Twist new_step_width;
+        geometry_msgs::msg::Twist new_step_width;
         Bubble curr_bubble = band.at(bubble_num);
-        geometry_msgs::WrenchStamped curr_bubble_force = forces.at(bubble_num);
+        geometry_msgs::msg::WrenchStamped curr_bubble_force = forces.at(bubble_num);
 
         // half step size
         new_step_width.linear.x = 0.5*bubble_jump.linear.x;
@@ -1125,9 +1113,9 @@ namespace eband_local_planner{
           new_bubble = curr_bubble;
 
 #ifdef DEBUG_EBAND_
-          geometry_msgs::Pose2D curr_bubble_pose2D;
+          geometry_msgs::msg::Pose2D curr_bubble_pose2D;
           PoseToPose2D(curr_bubble.center.pose, curr_bubble_pose2D);
-          ROS_DEBUG("Instead - Try moving bubble %d at (%f, %f, %f) by (%f, %f, %f) to (%f, %f, %f).",
+          RCLCPP_DEBUG(logger_, "Instead - Try moving bubble %d at (%f, %f, %f) by (%f, %f, %f) to (%f, %f, %f).",
               bubble_num, bubble_pose2D.x, bubble_pose2D.y, bubble_pose2D.theta,
               new_step_width.linear.x, new_step_width.linear.y, new_step_width.angular.z,
               curr_bubble_pose2D.x, curr_bubble_pose2D.y, curr_bubble_pose2D.theta);
@@ -1155,7 +1143,7 @@ namespace eband_local_planner{
     {
       if(!fillGap(tmp_band, start_iter, end_iter))
       {
-        ROS_DEBUG("Bubble at new position cannot be connected to neighbour. Discarding changes.");
+        RCLCPP_DEBUG(logger_, "Bubble at new position cannot be connected to neighbour. Discarding changes.");
         // this bubble must not be changed, but band is still valid -> continue with other bubbles
         return true;
       }
@@ -1176,7 +1164,7 @@ namespace eband_local_planner{
     {
       if(!fillGap(tmp_band, start_iter, end_iter))
       {
-        ROS_DEBUG("Bubble at new position cannot be connected to neighbour. Discarding changes.");
+        RCLCPP_DEBUG(logger_, "Bubble at new position cannot be connected to neighbour. Discarding changes.");
         // this bubble must not be changed, but band is still valid -> continue with other bubbles
         return true;
       }
@@ -1186,7 +1174,7 @@ namespace eband_local_planner{
     // check successful - bubble and band valid apply changes
 
 #ifdef DEBUG_EBAND_
-    ROS_DEBUG("Frame %d of %d: Check successful - bubble and band valid. Applying Changes", bubble_num, ((int) band.size()) );
+    RCLCPP_DEBUG(logger_, "Frame %d of %d: Check successful - bubble and band valid. Applying Changes", bubble_num, ((int) band.size()) );
 #endif
 
     band.at(bubble_num) = new_bubble;
@@ -1196,13 +1184,13 @@ namespace eband_local_planner{
 
 
   bool EBandPlanner::moveApproximateEquilibrium(const int& bubble_num, const std::vector<Bubble>& band, Bubble& curr_bubble,
-      const geometry_msgs::WrenchStamped& curr_bubble_force, geometry_msgs::Twist& curr_step_width, const int& curr_recursion_depth)
+      const geometry_msgs::msg::WrenchStamped& curr_bubble_force, geometry_msgs::msg::Twist& curr_step_width, const int& curr_recursion_depth)
   {
 
     double distance;
     Bubble new_bubble = curr_bubble;
-    geometry_msgs::Pose2D new_bubble_pose2D, curr_bubble_pose2D;
-    geometry_msgs::WrenchStamped new_bubble_force = curr_bubble_force;
+    geometry_msgs::msg::Pose2D new_bubble_pose2D, curr_bubble_pose2D;
+    geometry_msgs::msg::WrenchStamped new_bubble_force = curr_bubble_force;
 
     // move bubble
     PoseToPose2D(curr_bubble.center.pose, curr_bubble_pose2D);
@@ -1248,12 +1236,12 @@ namespace eband_local_planner{
     // now - let's check for zero-crossing
 
 #ifdef DEBUG_EBAND_
-    ROS_DEBUG("Check for zero-crossings in force on bubble %d - Recursion %d", bubble_num, curr_recursion_depth);
+    RCLCPP_DEBUG(logger_, "Check for zero-crossings in force on bubble %d - Recursion %d", bubble_num, curr_recursion_depth);
 #endif
 
     double checksum_zero, abs_new_force, abs_old_force;
     int new_recursion_depth;
-    geometry_msgs::Twist new_step_width;
+    geometry_msgs::msg::Twist new_step_width;
 
     // check zero-crossing by projecting force-vectors onto each other
     checksum_zero = (new_bubble_force.wrench.force.x * curr_bubble_force.wrench.force.x) +
@@ -1263,7 +1251,7 @@ namespace eband_local_planner{
     if(checksum_zero < 0.0)
     {
 #ifdef DEBUG_EBAND_
-      ROS_DEBUG("Detected zero-crossings in force on bubble %d - Recursion %d. Checking total change in force.", bubble_num, curr_recursion_depth);
+      RCLCPP_DEBUG(logger_, "Detected zero-crossings in force on bubble %d - Recursion %d. Checking total change in force.", bubble_num, curr_recursion_depth);
 #endif
 
       // check the absolute values of the two vectors
@@ -1277,7 +1265,7 @@ namespace eband_local_planner{
       if( (abs_new_force > equilibrium_relative_overshoot_ * abs_old_force) && (abs_new_force > significant_force_) )
       {
 #ifdef DEBUG_EBAND_
-        ROS_DEBUG("Detected significant change in force (%f to %f) on bubble %d - Recursion %d. Going one Recursion deeper.", abs_old_force, abs_new_force, bubble_num, curr_recursion_depth);
+        RCLCPP_DEBUG(logger_, "Detected significant change in force (%f to %f) on bubble %d - Recursion %d. Going one Recursion deeper.", abs_old_force, abs_new_force, bubble_num, curr_recursion_depth);
 #endif
 
         // o.k. now we really have to take a closer look -> start recursive approximation to equilibrium-point
@@ -1303,7 +1291,7 @@ namespace eband_local_planner{
     else
     {
 #ifdef DEBUG_EBAND_
-      ROS_DEBUG("No zero-crossings in force on bubble %d - Recursion %d. Continue walk in same direction. Going one recursion deeper.", bubble_num, curr_recursion_depth);
+      RCLCPP_DEBUG(logger_, "No zero-crossings in force on bubble %d - Recursion %d. Continue walk in same direction. Going one recursion deeper.", bubble_num, curr_recursion_depth);
 #endif
 
       // continue walk in same direction
@@ -1329,21 +1317,21 @@ namespace eband_local_planner{
   }
 
 
-  bool EBandPlanner::getForcesAt(int bubble_num, std::vector<Bubble> band, Bubble curr_bubble, geometry_msgs::WrenchStamped& forces)
+  bool EBandPlanner::getForcesAt(int bubble_num, std::vector<Bubble> band, Bubble curr_bubble, geometry_msgs::msg::WrenchStamped& forces)
   {
-    geometry_msgs::WrenchStamped internal_force, external_force;
+    geometry_msgs::msg::WrenchStamped internal_force, external_force;
 
     if(!calcInternalForces(bubble_num, band, curr_bubble, internal_force))
     {
       // calculation of internal forces failed - stopping optimization
-      ROS_DEBUG("Calculation of internal forces failed");
+      RCLCPP_DEBUG(logger_, "Calculation of internal forces failed");
       return false;
     }
 
     if(!calcExternalForces(bubble_num, curr_bubble, external_force))
     {
       // calculation of External Forces failed - stopping optimization
-      ROS_DEBUG("Calculation of external forces failed");
+      RCLCPP_DEBUG(logger_, "Calculation of external forces failed");
       return false;
     }
 
@@ -1359,7 +1347,7 @@ namespace eband_local_planner{
     if(!suppressTangentialForces(bubble_num, band, forces))
     {
       // suppression of tangential forces failed
-      ROS_DEBUG("Supression of tangential forces failed");
+      RCLCPP_DEBUG(logger_, "Supression of tangential forces failed");
       return false;
     }
 
@@ -1367,12 +1355,12 @@ namespace eband_local_planner{
   }
 
 
-  bool EBandPlanner::calcInternalForces(int bubble_num, std::vector<Bubble> band, Bubble curr_bubble, geometry_msgs::WrenchStamped& forces)
+  bool EBandPlanner::calcInternalForces(int bubble_num, std::vector<Bubble> band, Bubble curr_bubble, geometry_msgs::msg::WrenchStamped& forces)
   {
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("This planner has not been initialized, please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "This planner has not been initialized, please call initialize() before using this planner");
       return false;
     }
 
@@ -1385,37 +1373,37 @@ namespace eband_local_planner{
 
     // init tmp variables
     double distance1, distance2;
-    geometry_msgs::Twist difference1, difference2;
-    geometry_msgs::Wrench wrench;
+    geometry_msgs::msg::Twist difference1, difference2;
+    geometry_msgs::msg::Wrench wrench;
 
     // make sure this method was called for a valid element in the forces or bubbles vector
-    ROS_ASSERT( bubble_num > 0 );
-    ROS_ASSERT( bubble_num < ((int) band.size() - 1) );
+    assert( bubble_num > 0 );
+    assert( bubble_num < ((int) band.size() - 1) );
 
 
     // get distance between bubbles
     if(!calcBubbleDistance(curr_bubble.center.pose, band[bubble_num-1].center.pose, distance1))
     {
-      ROS_ERROR("Failed to calculate Distance between two bubbles. Aborting calculation of internal forces!");
+      RCLCPP_ERROR(logger_, "Failed to calculate Distance between two bubbles. Aborting calculation of internal forces!");
       return false;
     }
 
     if(!calcBubbleDistance(curr_bubble.center.pose, band[bubble_num+1].center.pose, distance2))
     {
-      ROS_ERROR("Failed to calculate Distance between two bubbles. Aborting calculation of internal forces!");
+      RCLCPP_ERROR(logger_, "Failed to calculate Distance between two bubbles. Aborting calculation of internal forces!");
       return false;
     }
 
     // get (elementwise) difference bewtween bubbles
     if(!calcBubbleDifference(curr_bubble.center.pose, band[bubble_num-1].center.pose, difference1))
     {
-      ROS_ERROR("Failed to calculate Difference between two bubbles. Aborting calculation of internal forces!");
+      RCLCPP_ERROR(logger_, "Failed to calculate Difference between two bubbles. Aborting calculation of internal forces!");
       return false;
     }
 
     if(!calcBubbleDifference(curr_bubble.center.pose, band[bubble_num+1].center.pose, difference2))
     {
-      ROS_ERROR("Failed to calculate Difference between two bubbles. Aborting calculation of internal forces!");
+      RCLCPP_ERROR(logger_, "Failed to calculate Difference between two bubbles. Aborting calculation of internal forces!");
       return false;
     }
 
@@ -1435,7 +1423,7 @@ namespace eband_local_planner{
     wrench.torque.z = internal_force_gain_*(difference1.angular.z/distance1 + difference2.angular.z/distance2);
 
 #ifdef DEBUG_EBAND_
-    ROS_DEBUG("Calculating internal forces: (x, y, theta) = (%f, %f, %f)", wrench.force.x, wrench.force.y, wrench.torque.z);
+    RCLCPP_DEBUG(logger_, "Calculating internal forces: (x, y, theta) = (%f, %f, %f)", wrench.force.x, wrench.force.y, wrench.torque.z);
 #endif
 
     // store wrench in vector
@@ -1445,20 +1433,20 @@ namespace eband_local_planner{
   }
 
 
-  bool EBandPlanner::calcExternalForces(int bubble_num, Bubble curr_bubble, geometry_msgs::WrenchStamped& forces)
+  bool EBandPlanner::calcExternalForces(int bubble_num, Bubble curr_bubble, geometry_msgs::msg::WrenchStamped& forces)
   {
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("This planner has not been initialized, please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "This planner has not been initialized, please call initialize() before using this planner");
       return false;
     }
 
     // init tmp variables
     double distance1, distance2;
-    geometry_msgs::Pose edge;
-    geometry_msgs::Pose2D edge_pose2D;
-    geometry_msgs::Wrench wrench;
+    geometry_msgs::msg::Pose edge;
+    geometry_msgs::msg::Pose2D edge_pose2D;
+    geometry_msgs::msg::Wrench wrench;
 
 
     // calculate delta-poses (on upper edge of bubble) for x-direction
@@ -1467,7 +1455,7 @@ namespace eband_local_planner{
     // get expansion on bubble at this point
     if(!calcObstacleKinematicDistance(edge, distance1))
     {
-      ROS_DEBUG("Bubble %d probably at edge of map - cannot retrieve distance information to calculate external forces", bubble_num);
+      RCLCPP_DEBUG(logger_, "Bubble %d probably at edge of map - cannot retrieve distance information to calculate external forces", bubble_num);
       // we cannot calculate external forces for this bubble - but still continue for the other bubbles
       return true;
     }
@@ -1476,7 +1464,7 @@ namespace eband_local_planner{
     // get expansion on bubble at this point
     if(!calcObstacleKinematicDistance(edge, distance2))
     {
-      ROS_DEBUG("Bubble %d probably at edge of map - cannot retrieve distance information to calculate external forces", bubble_num);
+      RCLCPP_DEBUG(logger_, "Bubble %d probably at edge of map - cannot retrieve distance information to calculate external forces", bubble_num);
       // we cannot calculate external forces for this bubble - but still continue for the other bubbles
       return true;
     }
@@ -1487,7 +1475,7 @@ namespace eband_local_planner{
       // avoid division by (almost) zero to avoid numerical problems
       wrench.force.x = -external_force_gain_*(distance2 - distance1)/(2.0*tiny_bubble_expansion_);
       // actually we should never end up here - band should have been considered as broken
-      ROS_DEBUG("Calculating external forces on broken band. Bubble should have been removed. Local Planner probably ill configured");
+      RCLCPP_DEBUG(logger_, "Calculating external forces on broken band. Bubble should have been removed. Local Planner probably ill configured");
     }
     else
       wrench.force.x = -external_force_gain_*(distance2 - distance1)/(2.0*curr_bubble.expansion);
@@ -1500,7 +1488,7 @@ namespace eband_local_planner{
     // get expansion on bubble at this point
     if(!calcObstacleKinematicDistance(edge, distance1))
     {
-      ROS_DEBUG("Bubble %d probably at edge of map - cannot retrieve distance information to calculate external forces", bubble_num);
+      RCLCPP_DEBUG(logger_, "Bubble %d probably at edge of map - cannot retrieve distance information to calculate external forces", bubble_num);
       // we cannot calculate external forces for this bubble - but still continue for the other bubbles
       return true;
     }
@@ -1509,7 +1497,7 @@ namespace eband_local_planner{
     // get expansion on bubble at this point
     if(!calcObstacleKinematicDistance(edge, distance2))
     {
-      ROS_DEBUG("Bubble %d probably at edge of map - cannot retrieve distance information to calculate external forces", bubble_num);
+      RCLCPP_DEBUG(logger_, "Bubble %d probably at edge of map - cannot retrieve distance information to calculate external forces", bubble_num);
       // we cannot calculate external forces for this bubble - but still continue for the other bubbles
       return true;
     }
@@ -1520,7 +1508,7 @@ namespace eband_local_planner{
       // avoid division by (almost) zero to avoid numerical problems
       wrench.force.y = -external_force_gain_*(distance2 - distance1)/(2.0*tiny_bubble_expansion_);
       // actually we should never end up here - band should have been considered as broken
-      ROS_DEBUG("Calculating external forces on broken band. Bubble should have been removed. Local Planner probably ill configured");
+      RCLCPP_DEBUG(logger_, "Calculating external forces on broken band. Bubble should have been removed. Local Planner probably ill configured");
     }
     else
       wrench.force.y = -external_force_gain_*(distance2 - distance1)/(2.0*curr_bubble.expansion);
@@ -1544,7 +1532,7 @@ namespace eband_local_planner{
     // get expansion on bubble at this point
     if(!calcObstacleKinematicDistance(edge, distance1))
     {
-      ROS_DEBUG("Bubble %d probably at edge of map - cannot retrieve distance information to calculate external forces", bubble_num);
+      RCLCPP_DEBUG(logger_, "Bubble %d probably at edge of map - cannot retrieve distance information to calculate external forces", bubble_num);
       // we cannot calculate external forces for this bubble - but still continue for the other bubbles
       return true;
     }
@@ -1555,7 +1543,7 @@ namespace eband_local_planner{
     // get expansion on bubble at this point
     if(!calcObstacleKinematicDistance(edge, distance2))
     {
-      ROS_DEBUG("Bubble %d probably at edge of map - cannot retrieve distance information to calculate external forces", bubble_num);
+      RCLCPP_DEBUG(logger_, "Bubble %d probably at edge of map - cannot retrieve distance information to calculate external forces", bubble_num);
       // we cannot calculate external forces for this bubble - but still continue for the other bubbles
       return true;
     }
@@ -1566,7 +1554,7 @@ namespace eband_local_planner{
       // avoid division by (almost) zero to avoid numerical problems
       wrench.torque.z = -external_force_gain_*(distance2 - distance1)/(2.0*tiny_bubble_expansion_);
       // actually we should never end up here - band should have been considered as broken
-      ROS_DEBUG("Calculating external forces on broken band. Bubble should have been removed. Local Planner probably ill configured");
+      RCLCPP_DEBUG(logger_, "Calculating external forces on broken band. Bubble should have been removed. Local Planner probably ill configured");
     }
     else
       wrench.torque.z = -external_force_gain_*(distance2 - distance1)/(2.0*curr_bubble.expansion);
@@ -1574,7 +1562,7 @@ namespace eband_local_planner{
 
 
 #ifdef DEBUG_EBAND_
-    ROS_DEBUG("Calculating external forces: (x, y, theta) = (%f, %f, %f)", wrench.force.x, wrench.force.y, wrench.torque.z);
+    RCLCPP_DEBUG(logger_, "Calculating external forces: (x, y, theta) = (%f, %f, %f)", wrench.force.x, wrench.force.y, wrench.torque.z);
 #endif
 
     // assign wrench to forces vector
@@ -1584,7 +1572,7 @@ namespace eband_local_planner{
   }
 
 
-  bool EBandPlanner::suppressTangentialForces(int bubble_num, std::vector<Bubble> band, geometry_msgs::WrenchStamped& forces)
+  bool EBandPlanner::suppressTangentialForces(int bubble_num, std::vector<Bubble> band, geometry_msgs::msg::WrenchStamped& forces)
   {
     //cycle over all bubbles except first and last (these are fixed)
     if(band.size() <= 2)
@@ -1594,11 +1582,11 @@ namespace eband_local_planner{
     }
 
     double scalar_fd, scalar_dd;
-    geometry_msgs::Twist difference;
+    geometry_msgs::msg::Twist difference;
 
     // make sure this method was called for a valid element in the forces or bubbles vector
-    ROS_ASSERT( bubble_num > 0 );
-    ROS_ASSERT( bubble_num < ((int) band.size() - 1) );
+    assert( bubble_num > 0 );
+    assert( bubble_num < ((int) band.size() - 1) );
 
 
     // get pose-difference from following to preceding bubble -> "direction of the band in this bubble"
@@ -1619,7 +1607,7 @@ namespace eband_local_planner{
     if(scalar_dd <= tiny_bubble_distance_)
     {
       // there are redundant bubbles, this should normally not hapen -> probably error in band refinement
-      ROS_DEBUG("Calculating tangential forces for redundant bubbles. Bubble should have been removed. Local Planner probably ill configured");
+      RCLCPP_DEBUG(logger_, "Calculating tangential forces for redundant bubbles. Bubble should have been removed. Local Planner probably ill configured");
     }
 
     // calculate orthogonal components
@@ -1631,7 +1619,7 @@ namespace eband_local_planner{
     forces.wrench.torque.z = forces.wrench.torque.z - scalar_fd/scalar_dd * difference.angular.z;
 
 #ifdef DEBUG_EBAND_
-    ROS_DEBUG("Supressing tangential forces: (x, y, theta) = (%f, %f, %f)",
+    RCLCPP_DEBUG(logger_, "Supressing tangential forces: (x, y, theta) = (%f, %f, %f)",
         forces.wrench.force.x, forces.wrench.force.y, forces.wrench.torque.z);
 #endif
 
@@ -1641,17 +1629,17 @@ namespace eband_local_planner{
 
   // problem (geometry) dependant functions
 
-  bool EBandPlanner::interpolateBubbles(geometry_msgs::PoseStamped start_center, geometry_msgs::PoseStamped end_center, geometry_msgs::PoseStamped& interpolated_center)
+  bool EBandPlanner::interpolateBubbles(geometry_msgs::msg::PoseStamped start_center, geometry_msgs::msg::PoseStamped end_center, geometry_msgs::msg::PoseStamped& interpolated_center)
   {
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("This planner has not been initialized, please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "This planner has not been initialized, please call initialize() before using this planner");
       return false;
     }
 
     // instantiate local variables
-    geometry_msgs::Pose2D start_pose2D, end_pose2D, interpolated_pose2D;
+    geometry_msgs::msg::Pose2D start_pose2D, end_pose2D, interpolated_pose2D;
     double delta_theta;
 
     // copy header
@@ -1690,7 +1678,7 @@ namespace eband_local_planner{
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("This planner has not been initialized, please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "This planner has not been initialized, please call initialize() before using this planner");
       return false;
     }
 
@@ -1698,7 +1686,7 @@ namespace eband_local_planner{
     double distance = 0.0;
     if(!calcBubbleDistance(bubble1.center.pose, bubble2.center.pose, distance))
     {
-      ROS_ERROR("failed to calculate Distance between two bubbles. Aborting check for overlap!");
+      RCLCPP_ERROR(logger_, "failed to calculate Distance between two bubbles. Aborting check for overlap!");
       return false;
     }
 
@@ -1713,16 +1701,16 @@ namespace eband_local_planner{
   }
 
 
-  bool EBandPlanner::calcBubbleDistance(geometry_msgs::Pose start_center_pose, geometry_msgs::Pose end_center_pose, double& distance)
+  bool EBandPlanner::calcBubbleDistance(geometry_msgs::msg::Pose start_center_pose, geometry_msgs::msg::Pose end_center_pose, double& distance)
   {
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("This planner has not been initialized, please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "This planner has not been initialized, please call initialize() before using this planner");
       return false;
     }
 
-    geometry_msgs::Pose2D start_pose2D, end_pose2D, diff_pose2D;
+    geometry_msgs::msg::Pose2D start_pose2D, end_pose2D, diff_pose2D;
 
     // TODO make this in a better way
     // - or work with pose2D right from the beginnning
@@ -1738,7 +1726,7 @@ namespace eband_local_planner{
     diff_pose2D.y = end_pose2D.y - start_pose2D.y;
 
     // calc distance
-    double angle_to_pseudo_vel = diff_pose2D.theta * getCircumscribedRadius(*costmap_ros_);
+    //double angle_to_pseudo_vel = diff_pose2D.theta * getCircumscribedRadius(*costmap_ros_);
     //distance = sqrt( (diff_pose2D.x * diff_pose2D.x) + (diff_pose2D.y * diff_pose2D.y) + (angle_to_pseudo_vel * angle_to_pseudo_vel) );
     distance = sqrt( (diff_pose2D.x * diff_pose2D.x) + (diff_pose2D.y * diff_pose2D.y));
 
@@ -1748,16 +1736,16 @@ namespace eband_local_planner{
   }
 
 
-  bool EBandPlanner::calcBubbleDifference(geometry_msgs::Pose start_center_pose, geometry_msgs::Pose end_center_pose, geometry_msgs::Twist& difference)
+  bool EBandPlanner::calcBubbleDifference(geometry_msgs::msg::Pose start_center_pose, geometry_msgs::msg::Pose end_center_pose, geometry_msgs::msg::Twist& difference)
   {
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("This planner has not been initialized, please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "This planner has not been initialized, please call initialize() before using this planner");
       return false;
     }
 
-    geometry_msgs::Pose2D start_pose2D, end_pose2D, diff_pose2D;
+    geometry_msgs::msg::Pose2D start_pose2D, end_pose2D, diff_pose2D;
 
     // TODO make this in a better way
     // - or work with pose2D right from the beginnning
@@ -1786,14 +1774,14 @@ namespace eband_local_planner{
   }
 
 
-  bool EBandPlanner::calcObstacleKinematicDistance(geometry_msgs::Pose center_pose, double& distance)
+  bool EBandPlanner::calcObstacleKinematicDistance(geometry_msgs::msg::Pose center_pose, double& distance)
   {
     // calculate distance to nearest obstacle [depends kinematic, shape, environment]
 
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("This planner has not been initialized, please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "This planner has not been initialized, please call initialize() before using this planner");
       return false;
     }
 
@@ -1826,10 +1814,10 @@ namespace eband_local_planner{
     cost = (unsigned char) ((INSCRIBED_INFLATED_OBSTACLE - 1) * factor);
     }*/
 
-    if (disc_cost == costmap_2d::LETHAL_OBSTACLE) {
+    if (disc_cost == nav2_costmap_2d::LETHAL_OBSTACLE) {
       // pose is inside an obstacle - very bad
       distance = 0.0;
-    }	else if (disc_cost == costmap_2d::INSCRIBED_INFLATED_OBSTACLE) {
+    }	else if (disc_cost == nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE) {
       // footprint is definitely inside an obstacle - still bad
       distance = 0.0;
     } else {
@@ -1838,7 +1826,7 @@ namespace eband_local_planner{
       } else if (disc_cost == 255) { // unknown space, we should never be here
         disc_cost = 1;
       }
-      double factor = ((double) disc_cost) / (costmap_2d::INSCRIBED_INFLATED_OBSTACLE - 1);
+      double factor = ((double) disc_cost) / (nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE - 1);
       distance = -log(factor) / weight;
     }
 
@@ -1848,12 +1836,12 @@ namespace eband_local_planner{
 
   // type conversions
 
-  bool EBandPlanner::convertPlanToBand(std::vector<geometry_msgs::PoseStamped> plan, std::vector<Bubble>& band)
+  bool EBandPlanner::convertPlanToBand(std::vector<geometry_msgs::msg::PoseStamped> plan, std::vector<Bubble>& band)
   {
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("This planner has not been initialized, please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "This planner has not been initialized, please call initialize() before using this planner");
       return false;
     }
 
@@ -1861,7 +1849,7 @@ namespace eband_local_planner{
     double distance = 0.0;
     std::vector<Bubble> tmp_band;
 
-    ROS_DEBUG("Copying plan to band - Conversion started: %d frames to convert.", ((int) plan.size()) );
+    RCLCPP_DEBUG(logger_, "Copying plan to band - Conversion started: %d frames to convert.", ((int) plan.size()) );
 
     // get local copy of referenced variable
     tmp_band = band;
@@ -1871,7 +1859,7 @@ namespace eband_local_planner{
     for(int i = 0; i < ((int) plan.size()); i++)
     {
 #ifdef DEBUG_EBAND_
-      ROS_DEBUG("Checking Frame %d of %d", i, ((int) plan.size()) );
+      RCLCPP_DEBUG(logger_, "Checking Frame %d of %d", i, ((int) plan.size()) );
 #endif
 
       // set poses in plan as centers of bubbles
@@ -1881,14 +1869,14 @@ namespace eband_local_planner{
       if(!calcObstacleKinematicDistance(tmp_band[i].center.pose, distance))
       {
         // frame must not be immediately in collision -> otherwise calculation of gradient will later be invalid
-        ROS_WARN("Calculation of Distance between bubble and nearest obstacle failed. Frame %d of %d outside map", i, ((int) plan.size()) );
+        RCLCPP_WARN(logger_, "Calculation of Distance between bubble and nearest obstacle failed. Frame %d of %d outside map", i, ((int) plan.size()) );
         return false;
       }
 
       if(distance <= 0.0)
       {
         // frame must not be immediately in collision -> otherwise calculation of gradient will later be invalid
-        ROS_WARN("Calculation of Distance between bubble and nearest obstacle failed. Frame %d of %d in collision. Plan invalid", i, ((int) plan.size()) );
+        RCLCPP_WARN(logger_, "Calculation of Distance between bubble and nearest obstacle failed. Frame %d of %d in collision. Plan invalid", i, ((int) plan.size()) );
         // TODO if frame in collision try to repair band instaed of aborting averything
         return false;
       }
@@ -1901,22 +1889,22 @@ namespace eband_local_planner{
     // write to referenced variable
     band = tmp_band;
 
-    ROS_DEBUG("Successfully converted plan to band");
+    RCLCPP_DEBUG(logger_, "Successfully converted plan to band");
     return true;
   }
 
 
-  bool EBandPlanner::convertBandToPlan(std::vector<geometry_msgs::PoseStamped>& plan, std::vector<Bubble> band)
+  bool EBandPlanner::convertBandToPlan(std::vector<geometry_msgs::msg::PoseStamped>& plan, std::vector<Bubble> band)
   {
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("This planner has not been initialized, please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "This planner has not been initialized, please call initialize() before using this planner");
       return false;
     }
 
     // create local variables
-    std::vector<geometry_msgs::PoseStamped> tmp_plan;
+    std::vector<geometry_msgs::msg::PoseStamped> tmp_plan;
 
     // adapt plan to band
     tmp_plan.resize(band.size());

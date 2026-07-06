@@ -35,158 +35,172 @@
  * Author: Christian Connette
  *********************************************************************/
 
-#ifndef EBAND_LOCAL_PLANNER_ROS_H_
-#define EBAND_LOCAL_PLANNER_ROS_H_
+#ifndef EBAND_LOCAL_PLANNER__EBAND_LOCAL_PLANNER_ROS_HPP_
+#define EBAND_LOCAL_PLANNER__EBAND_LOCAL_PLANNER_ROS_HPP_
 
-#include <ros/ros.h>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include <rclcpp/rclcpp.hpp>
+#include <rclcpp_lifecycle/lifecycle_node.hpp>
 
 // abstract class from which our plugin inherits
-#include <nav_core/base_local_planner.h>
+#include <nav2_core/controller.hpp>
+#include <nav2_core/goal_checker.hpp>
 
-// dynamic reconfigure
-#include <dynamic_reconfigure/server.h>
-
-// classes wich are parts of this pkg
-#include <eband_local_planner/eband_local_planner.h>
-#include <eband_local_planner/conversions_and_types.h>
-#include <eband_local_planner/eband_visualization.h>
-#include <eband_local_planner/eband_trajectory_controller.h>
-#include <eband_local_planner/EBandPlannerConfig.h>
-
-// local planner specific classes which provide some macros
-#include <base_local_planner/goal_functions.h>
+// classes which are part of this package
+#include <eband_local_planner/conversions_and_types.hpp>
+#include <eband_local_planner/eband_local_planner.hpp>
+#include <eband_local_planner/eband_trajectory_controller.hpp>
+#include <eband_local_planner/eband_visualization.hpp>
 
 // msgs
-#include <nav_msgs/Path.h>
-#include <nav_msgs/Odometry.h>
-#include <geometry_msgs/PoseStamped.h>
-#include <visualization_msgs/MarkerArray.h>
-#include <visualization_msgs/Marker.h>
+#include <nav_msgs/msg/path.hpp>
+#include <geometry_msgs/msg/pose_stamped.hpp>
+#include <geometry_msgs/msg/twist.hpp>
+#include <geometry_msgs/msg/twist_stamped.hpp>
 
 // transforms
-#include <angles/angles.h>
 #include <tf2_ros/buffer.h>
 
-// costmap & geometry
-#include <costmap_2d/costmap_2d_ros.h>
-
-// boost classes
-#include <boost/bind.hpp>
-#include <boost/shared_ptr.hpp>
-
+// costmap
+#include <nav2_costmap_2d/costmap_2d_ros.hpp>
 
 namespace eband_local_planner{
 
   /**
    * @class EBandPlannerROS
-   * @brief Plugin to the ros base_local_planner. Implements a wrapper for the Elastic Band Method
+   * @brief Plugin to the nav2 controller server. Implements a wrapper for the Elastic Band Method
    */
-  class EBandPlannerROS : public nav_core::BaseLocalPlanner{
+  class EBandPlannerROS : public nav2_core::Controller
+  {
 
     public:
       /**
-       * @brief Default constructor for the ros wrapper
+       * @brief Default constructor
        */
-      EBandPlannerROS();
-    
-    /**
-       * @brief Constructs the ros wrapper
-       * @param name The name to give this instance of the elastic band local planner
-       * @param tf A pointer to a transform listener
-       * @param costmap The cost map to use for assigning costs to trajectories
-       */
-    EBandPlannerROS(std::string name, tf2_ros::Buffer* tf,
-		    costmap_2d::Costmap2DROS* costmap_ros);
+      EBandPlannerROS() = default;
 
       /**
-       * @brief  Destructor for the wrapper
+       * @brief Destructor
        */
-      ~EBandPlannerROS();
+      ~EBandPlannerROS() override = default;
 
       /**
-       * @brief Initializes the ros wrapper
-       * @param name The name to give this instance of the trajectory planner
-       * @param tf A pointer to a transform listener
-       * @param costmap The cost map to use for assigning costs to trajectories
+       * @brief Configures the controller plugin - reads parameters and instantiates eband objects
+       * @param parent the lifecycle node (controller server)
+       * @param name the name of this plugin instance
+       * @param tf tf buffer
+       * @param costmap_ros the (local) costmap
        */
-    void initialize(std::string name, tf2_ros::Buffer* tf,
-		    costmap_2d::Costmap2DROS* costmap_ros);
+      void configure(
+        const rclcpp_lifecycle::LifecycleNode::WeakPtr & parent,
+        std::string name,
+        std::shared_ptr<tf2_ros::Buffer> tf,
+        std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros) override;
 
       /**
-       * @brief Set the plan that the controller is following; also reset eband-planner
-       * @param orig_global_plan The plan to pass to the controller
-       * @return True if the plan was updated successfully, false otherwise
+       * @brief Cleans up resources
        */
-      bool setPlan(const std::vector<geometry_msgs::PoseStamped>& orig_global_plan);
+      void cleanup() override;
 
       /**
-       * @brief Given the current position, orientation, and velocity of the robot, compute velocity commands to send to the base
-       * @param cmd_vel Will be filled with the velocity command to be passed to the robot base
-       * @return True if a valid trajectory was found, false otherwise
+       * @brief Activates the lifecycle publishers
        */
-      bool computeVelocityCommands(geometry_msgs::Twist& cmd_vel);
+      void activate() override;
 
       /**
-       * @brief  Check if the goal pose has been achieved
-       * @return True if achieved, false otherwise
+       * @brief Deactivates the lifecycle publishers
        */
-      bool isGoalReached();
+      void deactivate() override;
+
+      /**
+       * @brief Set the plan that the controller is following; transforms it and passes it to the elastic band
+       * @param path the global plan
+       */
+      void setPlan(const nav_msgs::msg::Path & path) override;
+
+      /**
+       * @brief Given the current position and velocity of the robot, compute velocity commands
+       * @param pose current robot pose (in the costmap global frame)
+       * @param velocity current robot velocity (in the base frame)
+       * @param goal_checker goal checker of the current navigation task (unused - eband has internal goal logic)
+       * @return the velocity command
+       */
+      geometry_msgs::msg::TwistStamped computeVelocityCommands(
+        const geometry_msgs::msg::PoseStamped & pose,
+        const geometry_msgs::msg::Twist & velocity,
+        nav2_core::GoalChecker * goal_checker) override;
+
+      /**
+       * @brief Limits the maximum linear speed of the robot
+       * @param speed_limit expressed in absolute value (in m/s) or in percentage from maximum robot speed
+       * @param percentage setting speed limit in percentage if true or in absolute values in false case
+       */
+      void setSpeedLimit(const double & speed_limit, const bool & percentage) override;
 
     private:
 
       /**
-       * @brief Reconfigures node parameters
-       * @param config The dynamic reconfigure node configuration
-       * @param level Reconfiguration level
+       * @brief Callback executed when a parameter of this plugin is changed at runtime
+       * @param parameters list of changed parameters
+       * @return result of the parameter update
        */
-      void reconfigureCallback(EBandPlannerConfig& config, uint32_t level);
-
-      typedef dynamic_reconfigure::Server<
-        eband_local_planner::EBandPlannerConfig> drs;
-      //! dynamic reconfigure server ptr
-      boost::shared_ptr<drs> drs_;
-
-      // pointer to external objects (do NOT delete object)
-      costmap_2d::Costmap2DROS* costmap_ros_; ///<@brief pointer to costmap
-      tf2_ros::Buffer* tf_; ///<@brief pointer to Transform Listener
-
-    // parameters
-      double yaw_goal_tolerance_, xy_goal_tolerance_; ///<@brief parameters to define region in which goal is treated as reached
-      double rot_stopped_vel_, trans_stopped_vel_; ///<@brief lower bound for absolute value of velocity (with respect to stick-slip behaviour)
-
-      // Topics & Services
-      ros::Publisher g_plan_pub_; ///<@brief publishes modified global plan
-      ros::Publisher l_plan_pub_; ///<@brief publishes prediction for local commands
-      ros::Subscriber odom_sub_; ///<@brief subscribes to the odometry topic in global namespace
-
-      // data
-      nav_msgs::Odometry base_odom_;
-      std::vector<geometry_msgs::PoseStamped> global_plan_; // plan as handed over from move_base or global planner
-      std::vector<geometry_msgs::PoseStamped> transformed_plan_; // plan transformed into the map frame we are working in
-      std::vector<int> plan_start_end_counter_; // stores which number start and end frame of the transformed plan have inside the global plan
-
-      // pointer to locally created objects (delete - except for smart-ptrs:)
-      boost::shared_ptr<EBandPlanner> eband_;
-      boost::shared_ptr<EBandVisualization> eband_visual_;
-      boost::shared_ptr<EBandTrajectoryCtrl> eband_trj_ctrl_;
-
-      bool goal_reached_;
-
-      // flags
-      bool initialized_;
-      boost::mutex odom_mutex_; // mutex to lock odometry-callback while data is read from topic
-
-
-      // methods
+      rcl_interfaces::msg::SetParametersResult dynamicParametersCallback(
+        std::vector<rclcpp::Parameter> parameters);
 
       /**
-       * @brief Odometry-Callback: function is called whenever a new odometry msg is published on that topic 
-       * @param Pointer to the received message
+       * @brief Declares (with defaults) and reads all plugin parameters into config_
        */
-      void odomCallback(const nav_msgs::Odometry::ConstPtr& msg);
+      void loadParameters(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node);
+
+      /**
+       * @brief Pushes the current config to the eband planner, controller and visualization
+       */
+      void distributeParameters();
+
+      /**
+       * @brief Publishes a plan as a nav_msgs::msg::Path
+       */
+      void publishPlan(const std::vector<geometry_msgs::msg::PoseStamped> & plan,
+        const rclcpp_lifecycle::LifecyclePublisher<nav_msgs::msg::Path>::SharedPtr & pub);
+
+      // node, external objects
+      rclcpp_lifecycle::LifecycleNode::WeakPtr node_;
+      std::string name_;
+      std::shared_ptr<tf2_ros::Buffer> tf_;
+      std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros_;
+
+      // logging & time
+      rclcpp::Logger logger_{rclcpp::get_logger("eband_local_planner")};
+      rclcpp::Clock::SharedPtr clock_;
+
+      // parameters
+      EBandConfig config_;
+      double base_max_vel_lin_{0.75}; ///<@brief configured max velocities - kept pristine for setSpeedLimit
+      double base_max_vel_th_{1.0};
+      std::mutex config_mutex_;
+      rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr dyn_params_handler_;
+
+      // Topics & Services
+      rclcpp_lifecycle::LifecyclePublisher<nav_msgs::msg::Path>::SharedPtr g_plan_pub_; ///<@brief publishes the refined (elastic band) plan
+      rclcpp_lifecycle::LifecyclePublisher<nav_msgs::msg::Path>::SharedPtr l_plan_pub_; ///<@brief publishes the transformed local plan window
+
+      // data
+      std::vector<geometry_msgs::msg::PoseStamped> global_plan_; ///<@brief stores the global plan (in its original frame)
+      std::vector<geometry_msgs::msg::PoseStamped> transformed_plan_; ///<@brief stores the global plan, transformed into and cut to the local moving window
+      std::vector<int> plan_start_end_counter_; ///<@brief stores which part of the global plan is in the moving window (counted from the end)
+
+      // pointer to the actual eband components
+      std::shared_ptr<EBandPlanner> eband_;
+      std::shared_ptr<EBandTrajectoryCtrl> eband_trj_ctrl_;
+      std::shared_ptr<EBandVisualization> eband_visual_;
+
+      // flags
+      bool goal_reached_{false};
 
   };
-};
-#endif
-
-
+}  // namespace eband_local_planner
+#endif  // EBAND_LOCAL_PLANNER__EBAND_LOCAL_PLANNER_ROS_HPP_

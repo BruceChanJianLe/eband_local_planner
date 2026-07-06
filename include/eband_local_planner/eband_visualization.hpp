@@ -35,35 +35,38 @@
  * Author: Christian Connette
  *********************************************************************/
 
-#ifndef EBAND_VISUALIZATION_H_
-#define EBAND_VISUALIZATION_H_
+#ifndef EBAND_LOCAL_PLANNER__EBAND_VISUALIZATION_HPP_
+#define EBAND_LOCAL_PLANNER__EBAND_VISUALIZATION_HPP_
 
+#include <memory>
+#include <string>
+#include <vector>
 
-#include <ros/ros.h>
+#include <rclcpp/rclcpp.hpp>
+#include <rclcpp_lifecycle/lifecycle_node.hpp>
 
 // classes wich are part of this pkg
-#include <eband_local_planner/conversions_and_types.h>
-#include <eband_local_planner/EBandPlannerConfig.h>
+#include <eband_local_planner/conversions_and_types.hpp>
 
 // msgs
-#include <geometry_msgs/Pose2D.h>
-#include <geometry_msgs/Pose.h>
-#include <geometry_msgs/PoseStamped.h>
-#include <geometry_msgs/Wrench.h>
-#include <geometry_msgs/WrenchStamped.h>
+#include <geometry_msgs/msg/pose.hpp>
+#include <geometry_msgs/msg/pose2_d.hpp>
+#include <geometry_msgs/msg/pose_stamped.hpp>
+#include <geometry_msgs/msg/wrench.hpp>
+#include <geometry_msgs/msg/wrench_stamped.hpp>
 
-#include <visualization_msgs/Marker.h>
-#include <visualization_msgs/MarkerArray.h>
+#include <visualization_msgs/msg/marker.hpp>
+#include <visualization_msgs/msg/marker_array.hpp>
 
 // transforms
 #include <angles/angles.h>
 #include <tf2/convert.h>
-#include <tf2_eigen/tf2_eigen.h>
-#include <tf2_geometry_msgs/tf2_geometry_msgs.h>
+#include <tf2_eigen/tf2_eigen.hpp>
+#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 #include <tf2/LinearMath/Quaternion.h>
 
 // costmap & geometry
-#include <costmap_2d/costmap_2d_ros.h>
+#include <nav2_costmap_2d/costmap_2d_ros.hpp>
 
 // Eigen library for geometric operation
 #include <Eigen/Core>
@@ -73,8 +76,8 @@
 namespace eband_local_planner{
 
   /**
-   * @class ConversionsAndTypes
-   * @brief Implements type-convrsions and types used by elastic-band optimizer and according ros-wrapper class
+   * @class EBandVisualization
+   * @brief Publishes RViz markers visualizing the elastic band and the forces acting on it
    */
   class EBandVisualization{
 
@@ -92,26 +95,33 @@ namespace eband_local_planner{
       EBandVisualization();
 
       /**
-       * @brief Construct and initializes eband visualization
-       */
-      EBandVisualization(ros::NodeHandle& pn, costmap_2d::Costmap2DROS* costmap_ros);
-
-      /**
        * @brief Default destructor
        */
       ~EBandVisualization();
 
       /**
        * @brief Initializes the visualization class
-       * @param name The name to give this instance (important for publishing)
+       * @param node the lifecycle node (used to create publishers and get the clock)
+       * @param costmap_ros pointer to the costmap (used to get the robot shape)
        */
-      void initialize(ros::NodeHandle& pn, costmap_2d::Costmap2DROS* costmap_ros);
+      void initialize(const rclcpp_lifecycle::LifecycleNode::SharedPtr& node,
+          std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros);
 
       /**
-       * @brief Reconfigures the parameters of the planner
-       * @param config The dynamic reconfigure configuration
+       * @brief Activates the lifecycle publishers
        */
-      void reconfigure(EBandPlannerConfig& config);
+      void activate();
+
+      /**
+       * @brief Deactivates the lifecycle publishers
+       */
+      void deactivate();
+
+      /**
+       * @brief Reconfigures the parameters of the visualization
+       * @param config The new configuration
+       */
+      void setParameters(const EBandConfig& config);
 
       /**
        * @brief publishes the bubbles (Position and Expansion) in a band as Marker-Array
@@ -145,7 +155,7 @@ namespace eband_local_planner{
        * @param the list of forces which shall be published
        * @param the list of bubbles on which the forces act (needed to get origin of force-vector)
        */
-      void publishForceList(std::string marker_name_space, std::vector<geometry_msgs::WrenchStamped> forces, std::vector<Bubble> band);
+      void publishForceList(std::string marker_name_space, std::vector<geometry_msgs::msg::WrenchStamped> forces, std::vector<Bubble> band);
 
       /**
        * @brief publishes a single force as a Marker
@@ -153,16 +163,20 @@ namespace eband_local_planner{
        * @param the shape of the markers
        * @param the force which shall be published
        */
-      void publishForce(std::string marker_name_space, int id, Color marker_color, geometry_msgs::WrenchStamped force, Bubble bubble);
+      void publishForce(std::string marker_name_space, int id, Color marker_color, geometry_msgs::msg::WrenchStamped force, Bubble bubble);
 
     private:
 
       // external objects
-      costmap_2d::Costmap2DROS* costmap_ros_; ///<@brief pointer to costmap - needed to retrieve information about robot geometry
+      std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros_; ///<@brief pointer to costmap - needed to retrieve information about robot geometry
 
       // Topics & Services
-      ros::Publisher bubble_pub_; ///<@brief publishes markers to visualize bubbles of elastic band ("modified global plan")
-      ros::Publisher one_bubble_pub_; ///<@brief publishes markers to visualize bubbles of elastic band ("modified global plan")
+      rclcpp_lifecycle::LifecyclePublisher<visualization_msgs::msg::MarkerArray>::SharedPtr bubble_pub_; ///<@brief publishes markers to visualize bubbles of elastic band ("modified global plan")
+      rclcpp_lifecycle::LifecyclePublisher<visualization_msgs::msg::Marker>::SharedPtr one_bubble_pub_; ///<@brief publishes markers to visualize bubbles of elastic band ("modified global plan")
+
+      // logging & time
+      rclcpp::Logger logger_{rclcpp::get_logger("eband_visualization")};
+      rclcpp::Clock::SharedPtr clock_;
 
       // flags
       bool initialized_;
@@ -180,7 +194,7 @@ namespace eband_local_planner{
        * @param name space under which the marker shall be published
        * @param object id of the marker in its name space
        */
-      void bubbleToMarker(Bubble bubble, visualization_msgs::Marker& marker, std::string marker_name_space, int marker_id, Color marker_color);
+      void bubbleToMarker(Bubble bubble, visualization_msgs::msg::Marker& marker, std::string marker_name_space, int marker_id, Color marker_color);
 
       /**
        * @brief converts the haeding of a bubble into a Arrow-Marker msg - this is visualization-specific
@@ -189,7 +203,7 @@ namespace eband_local_planner{
        * @param name space under which the marker shall be published
        * @param object id of the marker in its name space
        */
-      void bubbleHeadingToMarker(Bubble bubble, visualization_msgs::Marker& marker, std::string marker_name_space, int marker_id, Color marker_color);
+      void bubbleHeadingToMarker(Bubble bubble, visualization_msgs::msg::Marker& marker, std::string marker_name_space, int marker_id, Color marker_color);
 
       /**
        * @brief converts a wrench into a Marker msg - this is visualization-specific
@@ -200,8 +214,8 @@ namespace eband_local_planner{
        * @param object id of the marker in its name space
        * @param color in which the marker shall be displayed
        */
-      void forceToMarker(geometry_msgs::WrenchStamped wrench, geometry_msgs::Pose wrench_origin, visualization_msgs::Marker& marker, std::string marker_name_space, int marker_id, Color marker_color);
+      void forceToMarker(geometry_msgs::msg::WrenchStamped wrench, geometry_msgs::msg::Pose wrench_origin, visualization_msgs::msg::Marker& marker, std::string marker_name_space, int marker_id, Color marker_color);
 
   };
-};
-#endif
+}  // namespace eband_local_planner
+#endif  // EBAND_LOCAL_PLANNER__EBAND_VISUALIZATION_HPP_

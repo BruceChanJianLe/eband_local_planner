@@ -35,7 +35,7 @@
  * Author: Christian Connette
  *********************************************************************/
 
-#include <eband_local_planner/eband_trajectory_controller.h>
+#include <eband_local_planner/eband_trajectory_controller.hpp>
 #include <tf2/utils.h>
 
 namespace eband_local_planner{
@@ -44,31 +44,21 @@ namespace eband_local_planner{
   using std::max;
 
 
-  EBandTrajectoryCtrl::EBandTrajectoryCtrl() : costmap_ros_(NULL), initialized_(false), band_set_(false), visualization_(false) {}
-
-
-  EBandTrajectoryCtrl::EBandTrajectoryCtrl(std::string name, costmap_2d::Costmap2DROS* costmap_ros)
-    : costmap_ros_(NULL), initialized_(false), band_set_(false), visualization_(false)
-  {
-    // initialize planner
-    initialize(name, costmap_ros);
-
-    // Initialize pid object (note we'll be further clamping its output)
-    pid_.initPid(1, 0, 0, 10, -10);
-  }
+  EBandTrajectoryCtrl::EBandTrajectoryCtrl() : initialized_(false), band_set_(false), visualization_(false) {}
 
 
   EBandTrajectoryCtrl::~EBandTrajectoryCtrl() {}
 
 
-  void EBandTrajectoryCtrl::initialize(std::string name, costmap_2d::Costmap2DROS* costmap_ros)
+  void EBandTrajectoryCtrl::initialize(const rclcpp_lifecycle::LifecycleNode::SharedPtr& node,
+      std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros)
   {
 
     // check if trajectory controller is already initialized
     if(!initialized_)
     {
-      // create Node Handle with name of plugin (as used in move_base for loading)
-      ros::NodeHandle node_private("~/" + name);
+      logger_ = node->get_logger();
+      clock_ = node->get_clock();
 
       in_final_goal_turn_ = false;
 
@@ -84,7 +74,7 @@ namespace eband_local_planner{
       last_vel_.angular.z = 0.0;
 
       // set the general refernce frame to that in which the band is given
-      geometry_msgs::Pose2D tmp_pose2D;
+      geometry_msgs::msg::Pose2D tmp_pose2D;
       tmp_pose2D.x = 0.0;
       tmp_pose2D.y = 0.0;
       tmp_pose2D.theta = 0.0;
@@ -95,13 +85,12 @@ namespace eband_local_planner{
     }
     else
     {
-      ROS_WARN("This planner has already been initialized, doing nothing.");
+      RCLCPP_WARN(logger_, "This planner has already been initialized, doing nothing.");
     }
   }
 
 
-  void EBandTrajectoryCtrl::reconfigure(
-    eband_local_planner::EBandPlannerConfig& config)
+  void EBandTrajectoryCtrl::setParameters(const EBandConfig& config)
   {
     max_vel_lin_ = config.max_vel_lin;
     max_vel_th_ = config.max_vel_th;
@@ -113,7 +102,7 @@ namespace eband_local_planner{
     tolerance_rot_ = config.yaw_goal_tolerance;
     k_p_ = config.k_prop;
     k_nu_ = config.k_damp;
-    ctrl_freq_ = config.Ctrl_Rate;
+    ctrl_freq_ = config.ctrl_rate;
     acc_max_ = config.max_acceleration;
     virt_mass_ = config.virtual_mass;
     acc_max_trans_ = config.max_translational_acceleration;
@@ -128,7 +117,7 @@ namespace eband_local_planner{
   }
 
 
-  void EBandTrajectoryCtrl::setVisualization(boost::shared_ptr<EBandVisualization> target_visual)
+  void EBandTrajectoryCtrl::setVisualization(std::shared_ptr<EBandVisualization> target_visual)
   {
     target_visual_ = target_visual;
 
@@ -143,22 +132,22 @@ namespace eband_local_planner{
   }
 
 
-  bool EBandTrajectoryCtrl::setOdometry(const nav_msgs::Odometry& odometry)
+  bool EBandTrajectoryCtrl::setVelocity(const geometry_msgs::msg::Twist& velocity)
   {
-    odom_vel_.linear.x = odometry.twist.twist.linear.x;
-    odom_vel_.linear.y = odometry.twist.twist.linear.y;
+    odom_vel_.linear.x = velocity.linear.x;
+    odom_vel_.linear.y = velocity.linear.y;
     odom_vel_.linear.z = 0.0;
     odom_vel_.angular.x = 0.0;
     odom_vel_.angular.y = 0.0;
-    odom_vel_.angular.z = odometry.twist.twist.angular.z;
+    odom_vel_.angular.z = velocity.angular.z;
 
     return true;
   }
 
   // Return the angular difference between the direction we're pointing
   // and the direction we want to move in
-  double angularDiff (const geometry_msgs::Twist& heading,
-      const geometry_msgs::Pose& pose)
+  double angularDiff (const geometry_msgs::msg::Twist& heading,
+      const geometry_msgs::msg::Pose& pose)
   {
     const double pi = 3.14159265;
     const double t1 = atan2(heading.linear.y, heading.linear.x);
@@ -173,10 +162,10 @@ namespace eband_local_planner{
       return d-2*pi;
   }
 
-  bool EBandTrajectoryCtrl::getTwistDifferentialDrive(geometry_msgs::Twist& twist_cmd, bool& goal_reached) {
+  bool EBandTrajectoryCtrl::getTwistDifferentialDrive(geometry_msgs::msg::Twist& twist_cmd, bool& goal_reached) {
     goal_reached = false;
 
-    geometry_msgs::Twist robot_cmd, bubble_diff;
+    geometry_msgs::msg::Twist robot_cmd, bubble_diff;
     robot_cmd.linear.x = 0.0;
     robot_cmd.angular.z = 0.0;
 
@@ -184,13 +173,13 @@ namespace eband_local_planner{
 
     // check if plugin initialized
     if(!initialized_)	{
-      ROS_ERROR("Requesting feedforward command from not initialized planner. Please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "Requesting feedforward command from not initialized planner. Please call initialize() before using this planner");
       return false;
     }
 
     // check there is a plan at all (minimum 1 frame in this case, as robot + goal = plan)
     if( (!band_set_) || (elastic_band_.size() < 2) ) {
-      ROS_WARN("Requesting feedforward command from empty band.");
+      RCLCPP_WARN(logger_, "Requesting feedforward command from empty band.");
       return false;
     }
 
@@ -246,7 +235,7 @@ namespace eband_local_planner{
         float orientation_diff = angles::normalize_angle(goal_yaw - robot_yaw);
         if (fabs(orientation_diff) > tolerance_rot_) {
           in_final_goal_turn_ = true;
-          ROS_DEBUG("Performing in place rotation for goal (diff): %f", orientation_diff);
+          RCLCPP_DEBUG(logger_, "Performing in place rotation for goal (diff): %f", orientation_diff);
           double rotation_sign = -2 * (orientation_diff < 0) + 1;
           robot_cmd.angular.z =
             rotation_sign * min_in_place_vel_th_ + k_p_ * orientation_diff;
@@ -255,7 +244,7 @@ namespace eband_local_planner{
           }
         } else {
           in_final_goal_turn_ = false; // Goal reached
-          ROS_INFO ("TrajectoryController: Goal reached with distance %.2f, %.2f (od = %.2f)"
+          RCLCPP_INFO (logger_, "TrajectoryController: Goal reached with distance %.2f, %.2f (od = %.2f)"
               "; sending zero velocity",
               bubble_diff.linear.x, bubble_diff.linear.y, orientation_diff);
           // goal position reached
@@ -275,7 +264,7 @@ namespace eband_local_planner{
 
     // Check 1 - check if the robot's current pose is too misaligned with the next bubble
     if (!command_provided) {
-      ROS_DEBUG("Goal has not been reached, performing checks to move towards goal");
+      RCLCPP_DEBUG(logger_, "Goal has not been reached, performing checks to move towards goal");
 
       // calculate an estimate of the in-place rotation threshold
       double distance_to_next_bubble = sqrt(
@@ -285,7 +274,7 @@ namespace eband_local_planner{
       double in_place_rotation_threshold =
         rotation_threshold_multiplier_ *
         fabs(atan2(radius_of_next_bubble,distance_to_next_bubble));
-      ROS_DEBUG("In-place rotation threshold: %f(%f,%f)",
+      RCLCPP_DEBUG(logger_, "In-place rotation threshold: %f(%f,%f)",
           in_place_rotation_threshold, radius_of_next_bubble, distance_to_next_bubble);
 
       // check if we are above this threshold, if so then perform in-place rotation
@@ -298,7 +287,7 @@ namespace eband_local_planner{
         if (fabs(robot_cmd.angular.z) > max_vel_th_) { // limit max rotation
           robot_cmd.angular.z = rotation_sign * max_vel_th_;
         }
-        ROS_DEBUG("Performing in place rotation for start (diff): %f with rot vel: %f", bubble_diff.angular.z, robot_cmd.angular.z);
+        RCLCPP_DEBUG(logger_, "Performing in place rotation for start (diff): %f with rot vel: %f", bubble_diff.angular.z, robot_cmd.angular.z);
         command_provided = true;
       }
     }
@@ -335,7 +324,7 @@ namespace eband_local_planner{
         angular_velocity = rotation_sign * min_vel_th_;
       }
 
-      ROS_DEBUG("Selected velocity: lin: %f, ang: %f",
+      RCLCPP_DEBUG(logger_, "Selected velocity: lin: %f, ang: %f",
           linear_velocity, angular_velocity);
 
       robot_cmd.linear.x = linear_velocity;
@@ -344,12 +333,12 @@ namespace eband_local_planner{
     }
 
     twist_cmd = robot_cmd;
-    ROS_DEBUG("Final command: %f, %f", twist_cmd.linear.x, twist_cmd.angular.z);
+    RCLCPP_DEBUG(logger_, "Final command: %f, %f", twist_cmd.linear.x, twist_cmd.angular.z);
     return true;
   }
 
 
-  bool EBandTrajectoryCtrl::getTwist(geometry_msgs::Twist& twist_cmd, bool& goal_reached)
+  bool EBandTrajectoryCtrl::getTwist(geometry_msgs::msg::Twist& twist_cmd, bool& goal_reached)
   {
     goal_reached = false;
     if (differential_drive_hack_) {
@@ -357,7 +346,7 @@ namespace eband_local_planner{
     }
 
     // init twist cmd to be handed back to caller
-    geometry_msgs::Twist robot_cmd, bubble_diff, control_deviation;
+    geometry_msgs::msg::Twist robot_cmd, bubble_diff, control_deviation;
     robot_cmd.linear.x = 0.0;
     robot_cmd.linear.y = 0.0;
     robot_cmd.linear.z = 0.0;
@@ -372,14 +361,14 @@ namespace eband_local_planner{
     // check if plugin initialized
     if(!initialized_)
     {
-      ROS_ERROR("Requesting feedforward command from not initialized planner. Please call initialize() before using this planner");
+      RCLCPP_ERROR(logger_, "Requesting feedforward command from not initialized planner. Please call initialize() before using this planner");
       return false;
     }
 
     // check there is a plan at all (minimum 1 frame in this case, as robot + goal = plan)
     if( (!band_set_) || (elastic_band_.size() < 2) )
     {
-      ROS_WARN("Requesting feedforward command from empty band.");
+      RCLCPP_WARN(logger_, "Requesting feedforward command from empty band.");
       return false;
     }
 
@@ -404,14 +393,7 @@ namespace eband_local_planner{
     }
 
     // by default our control deviation is the difference between the bubble centers
-    double abs_ctrl_dev;
     control_deviation = bubble_diff;
-
-
-    ang_pseudo_dist = control_deviation.angular.z * getCircumscribedRadius(*costmap_ros_);
-    abs_ctrl_dev = sqrt( (control_deviation.linear.x * control_deviation.linear.x) +
-        (control_deviation.linear.y * control_deviation.linear.y) +
-        (ang_pseudo_dist * ang_pseudo_dist) );
 
     // yet depending on the expansion of our bubble we might want to adapt this point
     if(scaled_radius < bubble_distance)
@@ -434,7 +416,7 @@ namespace eband_local_planner{
       {
         // get difference between next and next but one bubble
         double next_bubble_distance;
-        geometry_msgs::Twist next_bubble_diff;
+        geometry_msgs::msg::Twist next_bubble_diff;
         next_bubble_diff = getFrame1ToFrame2InRefFrame(elastic_band_.at(1).center.pose,
             elastic_band_.at(2).center.pose,
             ref_frame_band_);
@@ -501,17 +483,11 @@ namespace eband_local_planner{
     }
 
     // plot control deviation
-    ang_pseudo_dist = control_deviation.angular.z * getCircumscribedRadius(*costmap_ros_);
-    abs_ctrl_dev = sqrt( (control_deviation.linear.x * control_deviation.linear.x) +
-        (control_deviation.linear.y * control_deviation.linear.y) +
-        (ang_pseudo_dist * ang_pseudo_dist) );
-
-
     if(visualization_)
     {
       // compose bubble from ctrl-target
-      geometry_msgs::Pose2D tmp_bubble_2d, curr_bubble_2d;
-      geometry_msgs::Pose tmp_pose;
+      geometry_msgs::msg::Pose2D tmp_bubble_2d, curr_bubble_2d;
+      geometry_msgs::msg::Pose tmp_pose;
       // init bubble for visualization
       Bubble new_bubble = elastic_band_.at(0);
       PoseToPose2D(elastic_band_.at(0).center.pose, curr_bubble_2d);
@@ -525,7 +501,7 @@ namespace eband_local_planner{
     }
 
 
-    const geometry_msgs::Point& goal = (--elastic_band_.end())->center.pose.position;
+    const geometry_msgs::msg::Point& goal = (--elastic_band_.end())->center.pose.position;
     const double dx = elastic_band_.at(0).center.pose.position.x - goal.x;
     const double dy = elastic_band_.at(0).center.pose.position.y - goal.y;
     const double dist_to_goal = sqrt(dx*dx + dy*dy);
@@ -536,12 +512,15 @@ namespace eband_local_planner{
     {
 
       const double angular_diff = angularDiff(control_deviation, elastic_band_.at(0).center.pose);
-      const double vel = pid_.computeCommand(angular_diff, ros::Duration(1/ctrl_freq_));
+      // proportional angle correction - replaces the ROS1 control_toolbox::Pid,
+      // which was configured as a pure P controller with gain 1 (the output is
+      // clamped to max_vel_th_ right below, making the old +/-10 clamp redundant)
+      const double vel = angular_diff;
       const double mult = fabs(vel) > max_vel_th_ ? max_vel_th_/fabs(vel) : 1.0;
       control_deviation.angular.z = vel*mult;
       const double abs_vel = fabs(control_deviation.angular.z);
 
-      ROS_DEBUG_THROTTLE_NAMED (1.0, "angle_correction",
+      RCLCPP_DEBUG_THROTTLE (logger_, *clock_, 1000,
           "Angular diff is %.2f and desired angular "
           "vel is %.2f.  Initial translation velocity "
           "is %.2f, %.2f", angular_diff,
@@ -551,14 +530,14 @@ namespace eband_local_planner{
       const double trans_mult = max(0.01, 1.0 - abs_vel/max_vel_th_); // There are some weird tf errors if I let it be 0
       control_deviation.linear.x *= trans_mult;
       control_deviation.linear.y *= trans_mult;
-      ROS_DEBUG_THROTTLE_NAMED (1.0, "angle_correction",
+      RCLCPP_DEBUG_THROTTLE (logger_, *clock_, 1000,
           "Translation multiplier is %.2f and scaled "
           "translational velocity is %.2f, %.2f",
           trans_mult, control_deviation.linear.x,
           control_deviation.linear.y);
     }
     else
-      ROS_DEBUG_THROTTLE_NAMED (1.0, "angle_correction",
+      RCLCPP_DEBUG_THROTTLE (logger_, *clock_, 1000,
           "Not applying angle correction because "
           "distance to goal is %.2f", dist_to_goal);
 
@@ -566,7 +545,7 @@ namespace eband_local_planner{
 
 
     // now the actual control procedure start (using attractive Potentials)
-    geometry_msgs::Twist desired_velocity, currbub_maxvel_dir;
+    geometry_msgs::msg::Twist desired_velocity, currbub_maxvel_dir;
     double desvel_abs, desvel_abs_trans, currbub_maxvel_abs;
     double scale_des_vel;
     desired_velocity = robot_cmd;
@@ -619,7 +598,7 @@ namespace eband_local_planner{
     }
 
     // calculate resulting force (accel. resp.) (Khatib86 - Realtime Obstacle Avoidance)
-    geometry_msgs::Twist acc_desired;
+    geometry_msgs::msg::Twist acc_desired;
     acc_desired = robot_cmd;
     acc_desired.linear.x = (1.0/virt_mass_) * k_nu_ * (desired_velocity.linear.x - last_vel_.linear.x);
     acc_desired.linear.y = (1.0/virt_mass_) * k_nu_ * (desired_velocity.linear.y - last_vel_.linear.y);
@@ -679,7 +658,7 @@ namespace eband_local_planner{
       }
       else
       {
-        ROS_DEBUG_THROTTLE_NAMED (1.0, "controller_state",
+        RCLCPP_DEBUG_THROTTLE (logger_, *clock_, 1000,
             "Goal reached with distance %.2f, %.2f, %.2f"
             "; sending zero velocity",
             bubble_diff.linear.x, bubble_diff.linear.y,
@@ -703,7 +682,7 @@ namespace eband_local_planner{
   }
 
 
-  double EBandTrajectoryCtrl::getBubbleTargetVel(const int& target_bub_num, const std::vector<Bubble>& band, geometry_msgs::Twist& VelDir)
+  double EBandTrajectoryCtrl::getBubbleTargetVel(const int& target_bub_num, const std::vector<Bubble>& band, geometry_msgs::msg::Twist& VelDir)
   {
     // init reference for direction vector
     VelDir.linear.x = 0.0;
@@ -721,13 +700,13 @@ namespace eband_local_planner{
     // otherwise check for max_vel calculated from current bubble size
     double v_max_curr_bub, v_max_next_bub;
     double bubble_distance, angle_to_pseudo_vel, delta_vel_max;
-    geometry_msgs::Twist bubble_diff;
+    geometry_msgs::msg::Twist bubble_diff;
 
     // distance for braking s = 0.5*v*v/a
     v_max_curr_bub = sqrt(2 * elastic_band_.at(target_bub_num).expansion * acc_max_);
 
     // get distance to next bubble center
-    ROS_ASSERT( (target_bub_num >= 0) && ((target_bub_num +1) < (int) band.size()) );
+    assert( (target_bub_num >= 0) && ((target_bub_num +1) < (int) band.size()) );
     bubble_diff = getFrame1ToFrame2InRefFrame(band.at(target_bub_num).center.pose, band.at(target_bub_num + 1).center.pose,
         ref_frame_band_);
     angle_to_pseudo_vel = bubble_diff.angular.z * getCircumscribedRadius(*costmap_ros_);
@@ -747,7 +726,7 @@ namespace eband_local_planner{
 
     // next bubble center inside this bubble - take into account restrictions on next bubble
     int next_bub_num = target_bub_num + 1;
-    geometry_msgs::Twist dummy_twist;
+    geometry_msgs::msg::Twist dummy_twist;
     v_max_next_bub = getBubbleTargetVel(next_bub_num, band, dummy_twist); // recursive call
 
     // if velocity at next bubble bigger (or equal) than our velocity - we are on the safe side
@@ -763,12 +742,12 @@ namespace eband_local_planner{
   }
 
 
-  geometry_msgs::Twist EBandTrajectoryCtrl::getFrame1ToFrame2InRefFrame(const geometry_msgs::Pose& frame1, const geometry_msgs::Pose& frame2, const geometry_msgs::Pose& ref_frame)
+  geometry_msgs::msg::Twist EBandTrajectoryCtrl::getFrame1ToFrame2InRefFrame(const geometry_msgs::msg::Pose& frame1, const geometry_msgs::msg::Pose& frame2, const geometry_msgs::msg::Pose& ref_frame)
   {
 
-    geometry_msgs::Pose2D frame1_pose2D, frame2_pose2D, ref_frame_pose2D;
-    geometry_msgs::Pose2D frame1_pose2D_rf, frame2_pose2D_rf;
-    geometry_msgs::Twist frame_diff;
+    geometry_msgs::msg::Pose2D frame1_pose2D, frame2_pose2D, ref_frame_pose2D;
+    geometry_msgs::msg::Pose2D frame1_pose2D_rf, frame2_pose2D_rf;
+    geometry_msgs::msg::Twist frame_diff;
 
     // transform all frames to Pose2d
     PoseToPose2D(frame1, frame1_pose2D);
@@ -803,7 +782,7 @@ namespace eband_local_planner{
     return frame_diff;
   }
 
-  geometry_msgs::Twist EBandTrajectoryCtrl::getFrame1ToFrame2InRefFrameNew(const geometry_msgs::Pose& frame1, const geometry_msgs::Pose& frame2, const geometry_msgs::Pose& ref_frame)
+  geometry_msgs::msg::Twist EBandTrajectoryCtrl::getFrame1ToFrame2InRefFrameNew(const geometry_msgs::msg::Pose& frame1, const geometry_msgs::msg::Pose& frame2, const geometry_msgs::msg::Pose& ref_frame)
   {
 
     double x1 = frame1.position.x - ref_frame.position.x;
@@ -821,7 +800,7 @@ namespace eband_local_planner{
     double x_final = x_diff * cos(rotation) + y_diff * sin(rotation);
     double y_final = - x_diff * sin(rotation) + y_diff * cos(rotation);
 
-    geometry_msgs::Twist twist_msg;
+    geometry_msgs::msg::Twist twist_msg;
     twist_msg.linear.x = x_final;
     twist_msg.linear.y = y_final;
     twist_msg.angular.z = angles::normalize_angle(theta_diff - yaw_ref);
@@ -830,11 +809,11 @@ namespace eband_local_planner{
   }
 
 
-  geometry_msgs::Twist EBandTrajectoryCtrl::transformTwistFromFrame1ToFrame2(const geometry_msgs::Twist& curr_twist,
-      const geometry_msgs::Pose& frame1, const geometry_msgs::Pose& frame2)
+  geometry_msgs::msg::Twist EBandTrajectoryCtrl::transformTwistFromFrame1ToFrame2(const geometry_msgs::msg::Twist& curr_twist,
+      const geometry_msgs::msg::Pose& frame1, const geometry_msgs::msg::Pose& frame2)
   {
-    geometry_msgs::Pose2D frame1_pose2D, frame2_pose2D;
-    geometry_msgs::Twist tmp_transformed;
+    geometry_msgs::msg::Pose2D frame1_pose2D, frame2_pose2D;
+    geometry_msgs::msg::Twist tmp_transformed;
     double delta_ang;
 
     tmp_transformed = curr_twist;
@@ -855,9 +834,9 @@ namespace eband_local_planner{
   }
 
 
-  geometry_msgs::Twist EBandTrajectoryCtrl::limitTwist(const geometry_msgs::Twist& twist)
+  geometry_msgs::msg::Twist EBandTrajectoryCtrl::limitTwist(const geometry_msgs::msg::Twist& twist)
   {
-    geometry_msgs::Twist res = twist;
+    geometry_msgs::msg::Twist res = twist;
 
     //make sure to bound things by our velocity limits
     double lin_overshoot = sqrt(res.linear.x * res.linear.x + res.linear.y * res.linear.y) / max_vel_lin_;
@@ -901,7 +880,7 @@ namespace eband_local_planner{
       res.linear.y = 0.0;
     }
 
-    ROS_DEBUG("Angular command %f", res.angular.z);
+    RCLCPP_DEBUG(logger_, "Angular command %f", res.angular.z);
     return res;
   }
 

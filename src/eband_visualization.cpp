@@ -36,51 +36,59 @@
  *********************************************************************/
 
 
-#include <eband_local_planner/eband_visualization.h>
+#include <eband_local_planner/eband_visualization.hpp>
 
 
 namespace eband_local_planner{
 
 
-  EBandVisualization::EBandVisualization() : initialized_(false) {}
-
-
-  EBandVisualization::EBandVisualization(ros::NodeHandle& pn, costmap_2d::Costmap2DROS* costmap_ros)
-  {
-    initialize(pn, costmap_ros);
-  }
+  EBandVisualization::EBandVisualization() : initialized_(false), marker_lifetime_(0.5) {}
 
 
   EBandVisualization::~EBandVisualization() {}
 
 
-  void EBandVisualization::initialize(ros::NodeHandle& pn, costmap_2d::Costmap2DROS* costmap_ros)
+  void EBandVisualization::initialize(const rclcpp_lifecycle::LifecycleNode::SharedPtr& node,
+      std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros)
   {
     // check if visualization already initialized
     if(!initialized_)
     {
-      // read parameters from parameter server
-      pn.param("marker_lifetime", marker_lifetime_, 0.5);
+      logger_ = node->get_logger();
+      clock_ = node->get_clock();
 
       // advertise topics
-      one_bubble_pub_ = pn.advertise<visualization_msgs::Marker>("eband_visualization", 1);
+      one_bubble_pub_ = node->create_publisher<visualization_msgs::msg::Marker>("eband/eband_visualization", 1);
       // although we want to publish MarkerArrays we have to advertise Marker topic first -> rviz searchs relative to this
-      bubble_pub_ = pn.advertise<visualization_msgs::MarkerArray>("eband_visualization_array", 1);
+      bubble_pub_ = node->create_publisher<visualization_msgs::msg::MarkerArray>("eband/eband_visualization_array", 1);
 
-      // copy adress of costmap and Transform Listener (handed over from move_base) -> to get robot shape
+      // copy adress of costmap (handed over from the controller server) -> to get robot shape
       costmap_ros_ = costmap_ros;
 
       initialized_ = true;
     }
     else
     {
-      ROS_WARN("Trying to initialize already initialized visualization, doing nothing.");
+      RCLCPP_WARN(logger_, "Trying to initialize already initialized visualization, doing nothing.");
     }
   }
 
-  
-  void EBandVisualization::reconfigure(
-    eband_local_planner::EBandPlannerConfig& config)
+
+  void EBandVisualization::activate()
+  {
+    one_bubble_pub_->on_activate();
+    bubble_pub_->on_activate();
+  }
+
+
+  void EBandVisualization::deactivate()
+  {
+    one_bubble_pub_->on_deactivate();
+    bubble_pub_->on_deactivate();
+  }
+
+
+  void EBandVisualization::setParameters(const EBandConfig& config)
   {
     marker_lifetime_ = config.marker_lifetime;
   }
@@ -91,15 +99,13 @@ namespace eband_local_planner{
     // check if visualization was initialized
     if(!initialized_)
     {
-      ROS_ERROR("Visualization not yet initialized, please call initialize() before using visualization");
+      RCLCPP_ERROR(logger_, "Visualization not yet initialized, please call initialize() before using visualization");
       return;
     }
 
-    visualization_msgs::MarkerArray eband_msg;
+    visualization_msgs::msg::MarkerArray eband_msg;
     eband_msg.markers.resize(band.size());
 
-    visualization_msgs::MarkerArray eband_heading_msg;
-    eband_heading_msg.markers.resize(band.size());
     std::string marker_heading_name_space = marker_name_space;
     marker_heading_name_space.append("_heading");
 
@@ -108,14 +114,10 @@ namespace eband_local_planner{
     {
       // convert bubbles in eband to marker msg
       bubbleToMarker(band[i], eband_msg.markers[i], marker_name_space, i, green);
-
-      // convert bubbles in eband to marker msg
-      // bubbleHeadingToMarker(band[i], eband_heading_msg.markers[i], marker_heading_name_space, i, green);
     }
 
     // publish
-    bubble_pub_.publish(eband_msg);
-    //bubble_pub_.publish(eband_heading_msg);
+    bubble_pub_->publish(eband_msg);
   }
 
 
@@ -124,17 +126,17 @@ namespace eband_local_planner{
     // check if visualization was initialized
     if(!initialized_)
     {
-      ROS_ERROR("Visualization not yet initialized, please call initialize() before using visualization");
+      RCLCPP_ERROR(logger_, "Visualization not yet initialized, please call initialize() before using visualization");
       return;
     }
 
-    visualization_msgs::Marker bubble_msg;
+    visualization_msgs::msg::Marker bubble_msg;
 
     // convert bubble to marker msg
     bubbleToMarker(bubble, bubble_msg, marker_name_space, marker_id, green);
 
     // publish
-    one_bubble_pub_.publish(bubble_msg);
+    one_bubble_pub_->publish(bubble_msg);
   }
 
 
@@ -143,30 +145,30 @@ namespace eband_local_planner{
     // check if visualization was initialized
     if(!initialized_)
     {
-      ROS_ERROR("Visualization not yet initialized, please call initialize() before using visualization");
+      RCLCPP_ERROR(logger_, "Visualization not yet initialized, please call initialize() before using visualization");
       return;
     }
 
-    visualization_msgs::Marker bubble_msg;
+    visualization_msgs::msg::Marker bubble_msg;
 
     // convert bubble to marker msg
     bubbleToMarker(bubble, bubble_msg, marker_name_space, marker_id, marker_color);
 
     // publish
-    one_bubble_pub_.publish(bubble_msg);
+    one_bubble_pub_->publish(bubble_msg);
   }
 
 
-  void EBandVisualization::publishForceList(std::string marker_name_space, std::vector<geometry_msgs::WrenchStamped> forces, std::vector<Bubble> band)
+  void EBandVisualization::publishForceList(std::string marker_name_space, std::vector<geometry_msgs::msg::WrenchStamped> forces, std::vector<Bubble> band)
   {
     // check if visualization was initialized
     if(!initialized_)
     {
-      ROS_ERROR("Visualization not yet initialized, please call initialize() before using visualization");
+      RCLCPP_ERROR(logger_, "Visualization not yet initialized, please call initialize() before using visualization");
       return;
     }
 
-    visualization_msgs::MarkerArray forces_msg;
+    visualization_msgs::msg::MarkerArray forces_msg;
     forces_msg.markers.resize(forces.size());
 
     //before converting to msg - check whether internal, external or resulting forces - switch color
@@ -187,47 +189,47 @@ namespace eband_local_planner{
     }
 
     // publish
-    bubble_pub_.publish(forces_msg);
+    bubble_pub_->publish(forces_msg);
   }
 
-  void EBandVisualization::publishForce(std::string marker_name_space, int id, Color marker_color, geometry_msgs::WrenchStamped force, Bubble bubble)
+  void EBandVisualization::publishForce(std::string marker_name_space, int id, Color marker_color, geometry_msgs::msg::WrenchStamped force, Bubble bubble)
   {
     // check if visualization was initialized
     if(!initialized_)
     {
-      ROS_ERROR("Visualization not yet initialized, please call initialize() before using visualization");
+      RCLCPP_ERROR(logger_, "Visualization not yet initialized, please call initialize() before using visualization");
       return;
     }
 
-    visualization_msgs::Marker force_msg;
+    visualization_msgs::msg::Marker force_msg;
 
     // convert wrenches in force list into marker msg
     forceToMarker(force, bubble.center.pose, force_msg, marker_name_space, id, marker_color);
 
     // publish
-    one_bubble_pub_.publish(force_msg);
+    one_bubble_pub_->publish(force_msg);
   }
 
 
-  void EBandVisualization::bubbleToMarker(Bubble bubble, visualization_msgs::Marker& marker, std::string marker_name_space, int marker_id, Color marker_color)
+  void EBandVisualization::bubbleToMarker(Bubble bubble, visualization_msgs::msg::Marker& marker, std::string marker_name_space, int marker_id, Color marker_color)
   {
-    geometry_msgs::Pose2D tmp_pose2d;
+    geometry_msgs::msg::Pose2D tmp_pose2d;
 
     // header
-    marker.header.stamp = ros::Time::now();
+    marker.header.stamp = clock_->now();
     marker.header.frame_id = bubble.center.header.frame_id;
 
     // identifier and cmds
     marker.ns = marker_name_space;
     marker.id = marker_id;
-    marker.type = visualization_msgs::Marker::SPHERE;
-    marker.action = visualization_msgs::Marker::ADD;
+    marker.type = visualization_msgs::msg::Marker::SPHERE;
+    marker.action = visualization_msgs::msg::Marker::ADD;
 
     // body
     marker.pose = bubble.center.pose;
     // get theta-angle to display as elevation
     PoseToPose2D(bubble.center.pose, tmp_pose2d);
-    marker.pose.position.z = 0;//tmp_pose2d.theta * getCircumscribedRadius(*costmap_ros_);
+    marker.pose.position.z = 0;
     // scale ~ diameter --> is 2x expansion ~ radius
     marker.scale.x = 2.0*bubble.expansion;
     marker.scale.y = 2.0*bubble.expansion;
@@ -247,23 +249,23 @@ namespace eband_local_planner{
     marker.color.a = 0.75;
 
     // lifetime of this marker
-    marker.lifetime = ros::Duration(marker_lifetime_);
+    marker.lifetime = rclcpp::Duration::from_seconds(marker_lifetime_);
   }
 
 
-  void EBandVisualization::bubbleHeadingToMarker(Bubble bubble, visualization_msgs::Marker& marker, std::string marker_name_space, int marker_id, Color marker_color)
+  void EBandVisualization::bubbleHeadingToMarker(Bubble bubble, visualization_msgs::msg::Marker& marker, std::string marker_name_space, int marker_id, Color marker_color)
   {
-    geometry_msgs::Pose2D tmp_pose2d;
+    geometry_msgs::msg::Pose2D tmp_pose2d;
 
     // header
-    marker.header.stamp = ros::Time::now();
+    marker.header.stamp = clock_->now();
     marker.header.frame_id = bubble.center.header.frame_id;
 
     // identifier and cmds
     marker.ns = marker_name_space;
     marker.id = marker_id;
-    marker.type = visualization_msgs::Marker::ARROW;
-    marker.action = visualization_msgs::Marker::ADD;
+    marker.type = visualization_msgs::msg::Marker::ARROW;
+    marker.action = visualization_msgs::msg::Marker::ADD;
 
     // body
     marker.pose = bubble.center.pose;
@@ -289,23 +291,23 @@ namespace eband_local_planner{
     marker.color.a = 1.0;
 
     // lifetime of this marker
-    marker.lifetime = ros::Duration(marker_lifetime_);
+    marker.lifetime = rclcpp::Duration::from_seconds(marker_lifetime_);
   }
 
 
-  void EBandVisualization::forceToMarker(geometry_msgs::WrenchStamped wrench, geometry_msgs::Pose wrench_origin, visualization_msgs::Marker& marker, std::string marker_name_space, int marker_id, Color marker_color)
+  void EBandVisualization::forceToMarker(geometry_msgs::msg::WrenchStamped wrench, geometry_msgs::msg::Pose wrench_origin, visualization_msgs::msg::Marker& marker, std::string marker_name_space, int marker_id, Color marker_color)
   {
-    geometry_msgs::Pose2D tmp_pose2d;
+    geometry_msgs::msg::Pose2D tmp_pose2d;
 
     // header
-    marker.header.stamp = ros::Time::now();
+    marker.header.stamp = clock_->now();
     marker.header.frame_id = wrench.header.frame_id;
 
     // identifier and cmds
     marker.ns = marker_name_space;
     marker.id = marker_id;
-    marker.type = visualization_msgs::Marker::ARROW;
-    marker.action = visualization_msgs::Marker::ADD;
+    marker.type = visualization_msgs::msg::Marker::ARROW;
+    marker.action = visualization_msgs::msg::Marker::ADD;
 
     // body - origin
     marker.pose.position = wrench_origin.position;
@@ -340,13 +342,8 @@ namespace eband_local_planner{
       Eigen::Quaterniond rotate_quat(c, s*rotation_axis.x(), s*rotation_axis.y(), s*rotation_axis.z());
 
       // transform quaternion back from Eigen to ROS
-      // tf::Quaternion orientation_tf;
-      geometry_msgs::Quaternion orientation_msg;
-      // tf::quaternionEigenToTF(rotate_quat, orientation_tf);
-      // tf::quaternionTFToMsg(orientation_tf, orientation_msg);
+      geometry_msgs::msg::Quaternion orientation_msg = tf2::toMsg(rotate_quat);
 
-      tf2::convert(rotate_quat, orientation_msg);
-      
       // finally set orientation of marker
       marker.pose.orientation = orientation_msg;
 
@@ -390,8 +387,7 @@ namespace eband_local_planner{
     }
 
     // lifetime of this marker
-    marker.lifetime = ros::Duration(marker_lifetime_);
+    marker.lifetime = rclcpp::Duration::from_seconds(marker_lifetime_);
   }
 
-};
-
+}  // namespace eband_local_planner

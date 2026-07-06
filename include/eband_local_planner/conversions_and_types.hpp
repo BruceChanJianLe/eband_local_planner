@@ -35,32 +35,28 @@
  * Author: Christian Connette
  *********************************************************************/
 
-#ifndef EBAND_CONVERSIONS_AND_TYPES_H_
-#define EBAND_CONVERSIONS_AND_TYPES_H_
+#ifndef EBAND_LOCAL_PLANNER__CONVERSIONS_AND_TYPES_HPP_
+#define EBAND_LOCAL_PLANNER__CONVERSIONS_AND_TYPES_HPP_
 
-#include <ros/ros.h>
+#include <string>
+#include <vector>
 
 // msgs
-#include <geometry_msgs/PoseStamped.h>
-#include <geometry_msgs/Pose.h>
-#include <geometry_msgs/Pose2D.h>
-
-#include <geometry_msgs/TransformStamped.h>
+#include <geometry_msgs/msg/pose.hpp>
+#include <geometry_msgs/msg/pose2_d.hpp>
+#include <geometry_msgs/msg/pose_stamped.hpp>
+#include <geometry_msgs/msg/transform_stamped.hpp>
 
 // transforms
 #include <angles/angles.h>
-// #include <tf/tf.h>
-// #include <tf/transform_listener.h>
-// #include <tf/transform_datatypes.h>
 #include <tf2/convert.h>
 #include <tf2/transform_datatypes.h>
 #include <tf2/utils.h>
-#include <tf2_geometry_msgs/tf2_geometry_msgs.h>
+#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 #include <tf2_ros/buffer.h>
 
-
 // costmap & geometry
-#include <costmap_2d/costmap_2d_ros.h>
+#include <nav2_costmap_2d/costmap_2d_ros.hpp>
 
 
 namespace eband_local_planner{
@@ -71,11 +67,52 @@ namespace eband_local_planner{
   ///<@brief defines a bubble - pose of center & radius of according hypersphere (expansion)
   struct Bubble
   {
-    geometry_msgs::PoseStamped center;
+    geometry_msgs::msg::PoseStamped center;
     double expansion;
   };
 
   enum AddAtPosition {add_front, add_back};
+
+  ///<@brief parameters for all eband components - replaces the ROS1 dynamic_reconfigure config
+  struct EBandConfig
+  {
+    // trajectory controller
+    double xy_goal_tolerance{0.1};
+    double yaw_goal_tolerance{0.05};
+    double max_vel_lin{0.75};
+    double max_vel_th{1.0};
+    double min_vel_lin{0.1};
+    double min_vel_th{0.0};
+    double min_in_place_vel_th{0.0};
+    double in_place_trans_vel{0.0};
+    double k_prop{4.0};
+    double k_damp{3.5};
+    double ctrl_rate{10.0};
+    double max_acceleration{0.5};
+    double virtual_mass{0.75};
+    double max_translational_acceleration{0.5};
+    double max_rotational_acceleration{1.5};
+    double rotation_correction_threshold{0.5};
+    bool differential_drive{true};
+    double bubble_velocity_multiplier{2.0};
+    double rotation_threshold_multiplier{1.0};
+    bool disallow_hysteresis{false};
+
+    // elastic band optimizer
+    double eband_min_relative_overlap{0.7};
+    double eband_tiny_bubble_distance{0.01};
+    double eband_tiny_bubble_expansion{0.01};
+    double eband_internal_force_gain{1.0};
+    double eband_external_force_gain{2.0};
+    int num_iterations_eband_optimization{3};
+    int eband_equilibrium_approx_max_recursion_depth{4};
+    double eband_equilibrium_relative_overshoot{0.75};
+    double eband_significant_force_lower_bound{0.15};
+    double costmap_weight{10.0};
+
+    // visualization
+    double marker_lifetime{0.5};
+  };
 
   // functions
 
@@ -85,7 +122,7 @@ namespace eband_local_planner{
    * @param Pose which shall be converted
    * @param References to converted ROS Pose2D frmae
    */
-  void PoseToPose2D(const geometry_msgs::Pose pose, geometry_msgs::Pose2D& pose2D);
+  void PoseToPose2D(const geometry_msgs::msg::Pose pose, geometry_msgs::msg::Pose2D& pose2D);
 
 
   /**
@@ -93,7 +130,7 @@ namespace eband_local_planner{
    * @param References to converted ROS Pose2D frame
    * @param Pose2D which shall be converted
    */
-  void Pose2DToPose(geometry_msgs::Pose& pose, const geometry_msgs::Pose2D pose2D);
+  void Pose2DToPose(geometry_msgs::msg::Pose& pose, const geometry_msgs::msg::Pose2D pose2D);
 
 
   /**
@@ -105,17 +142,16 @@ namespace eband_local_planner{
    * @param transformed_plan Populated with the transformed plan
    * @param number of start and end frame counted from the end of the global plan
    */
-  bool transformGlobalPlan(const tf2_ros::Buffer& tf, const std::vector<geometry_msgs::PoseStamped>& global_plan, 
-			   costmap_2d::Costmap2DROS& costmap, const std::string& global_frame, 
-      std::vector<geometry_msgs::PoseStamped>& transformed_plan, std::vector<int>& start_end_counts_from_end);
+  bool transformGlobalPlan(const tf2_ros::Buffer& tf, const std::vector<geometry_msgs::msg::PoseStamped>& global_plan,
+			   nav2_costmap_2d::Costmap2DROS& costmap, const std::string& global_frame,
+      std::vector<geometry_msgs::msg::PoseStamped>& transformed_plan, std::vector<int>& start_end_counts_from_end);
 
   /**
    * @brief Gets the footprint of the robot and computes the circumscribed radius for the eband approach
    * @param costmap A reference to the costmap from which the radius is computed
    * @return radius in meters
    */
-  double getCircumscribedRadius(costmap_2d::Costmap2DROS& costmap);
+  double getCircumscribedRadius(nav2_costmap_2d::Costmap2DROS& costmap);
 
-};
-#endif
-
+}  // namespace eband_local_planner
+#endif  // EBAND_LOCAL_PLANNER__CONVERSIONS_AND_TYPES_HPP_
