@@ -37,7 +37,7 @@
 
 #include <eband_local_planner/eband_local_planner_ros.hpp>
 
-#include <nav2_core/controller_exceptions.hpp>
+#include <nav2_core/exceptions.hpp>
 #include <nav2_costmap_2d/costmap_filters/filter_values.hpp>
 #include <nav2_util/node_utils.hpp>
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
@@ -55,7 +55,9 @@ namespace eband_local_planner{
   {
     auto node = parent.lock();
     if (!node) {
-      throw nav2_core::ControllerException("Unable to lock node - EBandPlannerROS::configure failed!");
+      // note: Humble's nav2_core only provides PlannerException (the split
+      // controller exception hierarchy was introduced after Humble)
+      throw nav2_core::PlannerException("Unable to lock node - EBandPlannerROS::configure failed!");
     }
 
     node_ = parent;
@@ -286,7 +288,7 @@ namespace eband_local_planner{
     global_plan_ = path.poses;
 
     if (global_plan_.empty()) {
-      throw nav2_core::InvalidPath("Received an empty plan");
+      throw nav2_core::PlannerException("Received an empty plan");
     }
 
     // transform global plan to the map frame we are working in
@@ -295,14 +297,14 @@ namespace eband_local_planner{
     if(!eband_local_planner::transformGlobalPlan(*tf_, global_plan_, *costmap_ros_, costmap_ros_->getGlobalFrameID(), transformed_plan_, start_end_counts))
     {
       // if plan could not be tranformed abort control and local planning
-      throw nav2_core::ControllerTFError("Could not transform the global plan to the frame of the controller");
+      throw nav2_core::PlannerException("Could not transform the global plan to the frame of the controller");
     }
 
     // also check if there really is a plan
     if(transformed_plan_.empty())
     {
       // if global plan passed in is empty... we won't do anything
-      throw nav2_core::InvalidPath("Transformed plan is empty. Aborting local planner!");
+      throw nav2_core::PlannerException("Transformed plan is empty. Aborting local planner!");
     }
 
     // lock the costmap while the band is (re)built from it
@@ -316,7 +318,7 @@ namespace eband_local_planner{
       // in the local costmap. See issue #5. Here we clear the local costmap and try one more time.
       costmap_ros_->resetLayers();
       if (!eband_->setPlan(transformed_plan_)) {
-        throw nav2_core::InvalidPath("Setting plan to Elastic Band method failed!");
+        throw nav2_core::PlannerException("Setting plan to Elastic Band method failed!");
       }
     }
     RCLCPP_DEBUG(logger_, "Global plan set to elastic band for optimization");
@@ -357,7 +359,7 @@ namespace eband_local_planner{
         global_pose = tf_->transform(pose, costmap_ros_->getGlobalFrameID(),
           tf2::durationFromSec(0.5));
       } catch (tf2::TransformException & ex) {
-        throw nav2_core::ControllerTFError(
+        throw nav2_core::PlannerException(
           std::string("Could not transform the robot pose to the frame of the controller: ") + ex.what());
       }
     }
@@ -374,7 +376,7 @@ namespace eband_local_planner{
     // set it to elastic band and let eband connect it
     if(!eband_->addFrames(tmp_plan, add_frames_at))
     {
-      throw nav2_core::NoValidControl("Could not connect robot pose to existing elastic band.");
+      throw nav2_core::PlannerException("Could not connect robot pose to existing elastic band.");
     }
 
     // get additional path-frames which are now in moving window
@@ -385,14 +387,14 @@ namespace eband_local_planner{
     if(!eband_local_planner::transformGlobalPlan(*tf_, global_plan_, *costmap_ros_, costmap_ros_->getGlobalFrameID(), transformed_plan_, plan_start_end_counter))
     {
       // if plan could not be tranformed abort control and local planning
-      throw nav2_core::ControllerTFError("Could not transform the global plan to the frame of the controller");
+      throw nav2_core::PlannerException("Could not transform the global plan to the frame of the controller");
     }
 
     // also check if there really is a plan
     if(transformed_plan_.empty())
     {
       // if global plan passed in is empty... we won't do anything
-      throw nav2_core::InvalidPath("Transformed plan is empty. Aborting local planner!");
+      throw nav2_core::PlannerException("Transformed plan is empty. Aborting local planner!");
     }
 
     RCLCPP_DEBUG(logger_, "Retrieved start-end-counts are: (%d, %d)", plan_start_end_counter.at(0), plan_start_end_counter.at(1));
@@ -427,7 +429,7 @@ namespace eband_local_planner{
         plan_start_end_counter_ = plan_start_end_counter;
       }
       else {
-        throw nav2_core::NoValidControl("Failed to add frames to existing band");
+        throw nav2_core::PlannerException("Failed to add frames to existing band");
       }
     }
     else
@@ -441,7 +443,7 @@ namespace eband_local_planner{
       // display current band
       if(eband_->getBand(current_band))
         eband_visual_->publishBand("bubbles", current_band);
-      throw nav2_core::NoValidControl("Optimization failed - Band invalid - No controls available");
+      throw nav2_core::PlannerException("Optimization failed - Band invalid - No controls available");
     }
 
     costmap_lock.unlock();
@@ -451,20 +453,20 @@ namespace eband_local_planner{
     // set it to the controller
     if(!eband_trj_ctrl_->setBand(current_band))
     {
-      throw nav2_core::NoValidControl("Failed to set current band to Trajectory Controller");
+      throw nav2_core::PlannerException("Failed to set current band to Trajectory Controller");
     }
 
     // set current velocity (handed in by the controller server) to controller
     if(!eband_trj_ctrl_->setVelocity(velocity))
     {
-      throw nav2_core::NoValidControl("Failed to set current velocity to Trajectory Controller");
+      throw nav2_core::PlannerException("Failed to set current velocity to Trajectory Controller");
     }
 
     // get resulting commands from the controller
     geometry_msgs::msg::Twist cmd_twist;
     if(!eband_trj_ctrl_->getTwist(cmd_twist, goal_reached_))
     {
-      throw nav2_core::NoValidControl("Failed to calculate Twist from band in Trajectory Controller");
+      throw nav2_core::PlannerException("Failed to calculate Twist from band in Trajectory Controller");
     }
 
     // set retrieved commands to reference variable
