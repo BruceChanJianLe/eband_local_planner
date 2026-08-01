@@ -443,6 +443,35 @@ namespace eband_local_planner{
       throw nav2_core::PlannerException("Transformed plan is empty. Aborting local planner!");
     }
 
+    // A single-pose plan means the global planner considers the robot to be at
+    // the goal already: once the robot is inside the goal cell it returns just
+    // that cell. The band optimizer needs at least two poses, and failing here
+    // aborts the ENTIRE navigation action from inside the goal tolerance --
+    // controller_server propagates the exception before the goal checker gets
+    // to run, so a navigation that actually succeeded is reported as failed
+    // ("Attempt to pass empty path to optimization. Valid path needs to have
+    // at least 2 Frames. This one has 1."). Prepending the robot's current
+    // pose makes the band valid and still lets the trajectory controller
+    // perform the final in-place rotation onto the goal yaw.
+    if (transformed_plan_.size() < 2) {
+      geometry_msgs::msg::PoseStamped robot_pose;
+      if (costmap_ros_->getRobotPose(robot_pose)) {
+        robot_pose.header.frame_id = costmap_ros_->getGlobalFrameID();
+        robot_pose.header.stamp = transformed_plan_.front().header.stamp;
+        transformed_plan_.insert(transformed_plan_.begin(), robot_pose);
+        RCLCPP_DEBUG(logger_,
+          "Plan reduced to the goal pose only; prepended the robot pose so the "
+          "elastic band stays valid at goal");
+      } else {
+        // No robot pose to build a band from: keep the band we already have
+        // rather than throwing and failing the action at the goal.
+        RCLCPP_WARN(logger_,
+          "Plan reduced to a single pose and the robot pose is unavailable; "
+          "keeping the previous elastic band");
+        return;
+      }
+    }
+
     // lock the costmap while the band is (re)built from it
     std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> costmap_lock(
       *(costmap_ros_->getCostmap()->getMutex()));
