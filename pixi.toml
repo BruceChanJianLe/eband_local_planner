@@ -1,0 +1,15 @@
+[project]
+name = "eband_local_planner-docs"
+description = "Local preview environment for the eband_local_planner documentation site"
+channels = ["conda-forge"]
+platforms = ["linux-64", "osx-64", "osx-arm64", "win-64"]
+
+[tasks]
+docs = "mkdocs serve"
+docs-build = "mkdocs build --strict"
+
+[dependencies]
+python = ">=3.10"
+mkdocs = ">=1.6"
+mkdocs-material = ">=9.5"
+pymdown-extensions = ">=10.7"
