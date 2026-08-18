@@ -37,9 +37,14 @@
 
 #include <eband_local_planner/eband_local_planner_ros.hpp>
 
+#include <algorithm>
+#include <cmath>
+
+#include <angles/angles.h>
 #include <nav2_core/exceptions.hpp>
 #include <nav2_costmap_2d/costmap_filters/filter_values.hpp>
 #include <nav2_util/node_utils.hpp>
+#include <tf2/utils.h>
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 
 // pluginlib macros (defines, ...)
@@ -154,6 +159,9 @@ namespace eband_local_planner{
 
     declare_and_get_double("marker_lifetime", config_.marker_lifetime);
 
+    // setPlan-side parameters (not distributed to the eband components)
+    declare_and_get_int("min_plan_poses", min_plan_poses_);
+
     // remember the configured velocity bounds for setSpeedLimit
     base_max_vel_lin_ = config_.max_vel_lin;
     base_max_vel_th_ = config_.max_vel_th;
@@ -226,6 +234,7 @@ namespace eband_local_planner{
           const int value = parameter.as_int();
           if (param == "num_iterations_eband_optimization") config_.num_iterations_eband_optimization = value;
           else if (param == "eband_equilibrium_approx_max_recursion_depth") config_.eband_equilibrium_approx_max_recursion_depth = value;
+          else if (param == "min_plan_poses") min_plan_poses_ = value;
         } else if (parameter.get_type() == rclcpp::ParameterType::PARAMETER_BOOL) {
           const bool value = parameter.as_bool();
           if (param == "differential_drive") config_.differential_drive = value;
@@ -281,6 +290,110 @@ namespace eband_local_planner{
   }
 
 
+  bool EBandPlannerROS::getRobotPoseInFrame(const std::string & frame,
+    geometry_msgs::msg::PoseStamped & pose)
+  {
+    geometry_msgs::msg::PoseStamped robot_pose;
+    if (!costmap_ros_->getRobotPose(robot_pose)) {
+      return false;
+    }
+
+    if (robot_pose.header.frame_id == frame) {
+      pose = robot_pose;
+      return true;
+    }
+
+    try {
+      pose = tf_->transform(robot_pose, frame, tf2::durationFromSec(0.5));
+    } catch (const tf2::TransformException & ex) {
+      RCLCPP_WARN(logger_, "Could not transform the robot pose from %s to %s: %s",
+        robot_pose.header.frame_id.c_str(), frame.c_str(), ex.what());
+      return false;
+    }
+    return true;
+  }
+
+
+  void EBandPlannerROS::interpolateShortPlan(int min_poses)
+  {
+    if (min_poses < 2) {
+      // a single-pose plan gives the optimizer no band at all - always interpolate a real segment
+      RCLCPP_WARN_ONCE(logger_, "min_plan_poses %d is below 2 - clamping to 2", min_poses);
+      min_poses = 2;
+    }
+
+    if (static_cast<int>(global_plan_.size()) >= min_poses) {
+      return;
+    }
+
+    const geometry_msgs::msg::PoseStamped goal = global_plan_.back();
+
+    geometry_msgs::msg::PoseStamped start;
+    if (!getRobotPoseInFrame(goal.header.frame_id, start)) {
+      // Fall back to the previous stopgap: pad the plan with a duplicate so eband still gets the
+      // two frames it needs to build a (zero-length) band, rather than failing the whole goal.
+      RCLCPP_WARN(logger_,
+        "Plan has only %zu pose(s) but the robot pose is unavailable - padding with a duplicate "
+        "pose instead of interpolating", global_plan_.size());
+      while (global_plan_.size() < 2) {
+        global_plan_.push_back(goal);
+      }
+      return;
+    }
+
+    // Interpolate over at least min_poses steps, i.e. min_poses + 1 poses including both
+    // endpoints. A short plan can still span a long distance (some global planners
+    // return just start and goal), and transformGlobalPlan cuts the plan down to the local
+    // moving window - poses spaced wider than that window would leave a single-pose window,
+    // which the eband optimizer rejects. So also bound the spacing by the window size.
+    int steps = min_poses;
+    const double distance = std::hypot(
+      goal.pose.position.x - start.pose.position.x,
+      goal.pose.position.y - start.pose.position.y);
+    const double window_radius = std::max(
+      costmap_ros_->getCostmap()->getSizeInMetersX(),
+      costmap_ros_->getCostmap()->getSizeInMetersY()) / 2.0;
+    if (window_radius > 1e-6) {
+      // half the window radius keeps at least a couple of poses inside the window at all times
+      steps = std::max(steps,
+        static_cast<int>(std::ceil(distance / (0.5 * window_radius))));
+    }
+
+    const double start_yaw = tf2::getYaw(start.pose.orientation);
+    const double goal_yaw = tf2::getYaw(goal.pose.orientation);
+    // shortest angular path - a naive linear interpolation of the yaw values would take the
+    // long way round whenever the two straddle +-pi
+    const double diff_yaw = angles::shortest_angular_distance(start_yaw, goal_yaw);
+
+    std::vector<geometry_msgs::msg::PoseStamped> interpolated;
+    interpolated.reserve(steps + 1);
+    for (int i = 0; i <= steps; ++i) {
+      const double ratio = static_cast<double>(i) / static_cast<double>(steps);
+
+      geometry_msgs::msg::Pose2D pose2D;
+      pose2D.x = start.pose.position.x + ratio * (goal.pose.position.x - start.pose.position.x);
+      pose2D.y = start.pose.position.y + ratio * (goal.pose.position.y - start.pose.position.y);
+      pose2D.theta = angles::normalize_angle(start_yaw + ratio * diff_yaw);
+
+      geometry_msgs::msg::PoseStamped pose;
+      // stamp every generated pose with the goal's frame so transformGlobalPlan can look it up
+      pose.header = goal.header;
+      Pose2DToPose(pose.pose, pose2D);
+      interpolated.push_back(pose);
+    }
+    // the final pose must remain exactly the goal - no quaternion round trip
+    interpolated.back() = goal;
+
+    // distance is logged so it is possible to see at what robot-to-goal range
+    // planner_server starts returning too few poses to build a band from
+    RCLCPP_INFO(logger_,
+      "Plan had only %zu pose(s) - interpolated %zu poses from the robot pose to the goal "
+      "(robot-to-goal distance %.3f m)",
+      global_plan_.size(), interpolated.size(), distance);
+    global_plan_ = interpolated;
+  }
+
+
   // set global plan to wrapper and pass it to eband
   void EBandPlannerROS::setPlan(const nav_msgs::msg::Path & path)
   {
@@ -290,6 +403,29 @@ namespace eband_local_planner{
     if (global_plan_.empty()) {
       throw nav2_core::PlannerException("Received an empty plan");
     }
+
+    // Defensive: transformGlobalPlan uses global_plan_[0].header.frame_id as the
+    // source frame for its tf2 lookup, so an empty per-pose frame_id would throw.
+    // Nav2's stock planners (NavFn, Smac) do stamp every pose, but some upstream
+    // sources (certain planners, path-editing BT nodes, externally published
+    // paths) only fill the Path header; backfill from it so the lookup is safe.
+    for (auto & pose : global_plan_) {
+      if (pose.header.frame_id.empty()) {
+        pose.header.frame_id = path.header.frame_id;
+      }
+    }
+
+    // snapshot the setPlan-side parameters (they can be changed at runtime)
+    int min_plan_poses;
+    {
+      std::lock_guard<std::mutex> lock(config_mutex_);
+      min_plan_poses = min_plan_poses_;
+    }
+
+    // interpolateShortPlan operates on global_plan_, not transformed_plan_:
+    // computeVelocityCommands re-runs transformGlobalPlan on every control cycle, so anything
+    // written to transformed_plan_ here would be overwritten on the very next tick.
+    interpolateShortPlan(min_plan_poses);
 
     // transform global plan to the map frame we are working in
     // this also cuts the plan off (reduces it to local window)
