@@ -410,16 +410,39 @@ namespace eband_local_planner{
       // update Size of Bubbles in band by calculating Dist to nearest Obstacle [depends kinematic, environment]
       if(!calcObstacleKinematicDistance(band.at(i).center.pose, distance))
       {
-        RCLCPP_DEBUG(logger_, "Optimization (Elastic Band) - Calculation of Distance failed. Frame %d of %d Probably outside map coordinates.",
-            i, ((int) band.size()) );
+        RCLCPP_INFO_THROTTLE(logger_, *clock_, 2000,
+            "Optimization (Elastic Band) - Calculation of Distance failed. Frame %d of %d at (%.2f, %.2f) is probably outside map coordinates.",
+            i, ((int) band.size()),
+            band.at(i).center.pose.position.x, band.at(i).center.pose.position.y);
         return false;
       }
 
       if(distance == 0.0)
       {
         // frame must not be immediately in collision -> otherwise calculation of gradient will later be invalid
-        RCLCPP_DEBUG(logger_, "Optimization (Elastic Band) - Calculation of Distance failed. Frame %d of %d in collision. Plan invalid. Trying to refine band.",
-            i, ((int) band.size()) );
+        // re-read the raw cost here (logging only) to report *why* the bubble collapsed to distance 0.0;
+        // calcObstacleKinematicDistance() does not expose it and its signature must not change
+        double bx = band.at(i).center.pose.position.x;
+        double by = band.at(i).center.pose.position.y;
+        unsigned int mx, my;
+        if(costmap_->worldToMap(bx, by, mx, my))
+        {
+          unsigned char raw_cost = costmap_->getCost(mx, my);
+          const char* reason = (raw_cost == nav2_costmap_2d::LETHAL_OBSTACLE) ?
+              "LETHAL_OBSTACLE(254) - actual collision" :
+              (raw_cost == nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE) ?
+              "INSCRIBED_INFLATED_OBSTACLE(253) - within the robot's inscribed radius of an obstacle, not an actual collision" :
+              "unexpected cost for a zero-distance bubble";
+          RCLCPP_INFO_THROTTLE(logger_, *clock_, 2000,
+              "Band invalid: frame %d of %d at (%.2f, %.2f) has cost %d (%s), so the band cannot be optimized. Trying to refine band.",
+              i, ((int) band.size()), bx, by, (int) raw_cost, reason);
+        }
+        else
+        {
+          RCLCPP_INFO_THROTTLE(logger_, *clock_, 2000,
+              "Band invalid: frame %d of %d at (%.2f, %.2f) is in collision (distance 0.0), but is outside the costmap so its raw cost could not be re-read. Trying to refine band.",
+              i, ((int) band.size()), bx, by);
+        }
         // TODO if frame in collision try to repair band instead of aborting everything
         return false;
       }
@@ -430,7 +453,30 @@ namespace eband_local_planner{
     // close gaps and remove redundant bubbles
     if(!refineBand(band))
     {
-      RCLCPP_DEBUG(logger_, "Elastic Band is broken. Could not close gaps in band. Global replanning needed.");
+      // removeAndFill() only returns a bool, not which pair failed - re-check adjacent pairs
+      // here (logging only, band is unmodified on failure) to name the first gap for the operator
+      int first_gap = -1;
+      for(int j = 0; j < ((int) band.size()) - 1; j++)
+      {
+        if(!checkOverlap(band.at(j), band.at(j + 1)))
+        {
+          first_gap = j;
+          break;
+        }
+      }
+      if(first_gap >= 0)
+      {
+        RCLCPP_INFO_THROTTLE(logger_, *clock_, 2000,
+            "Elastic Band is broken. Could not close gaps in band of size %d - bubbles %d and %d (expansions %.3f, %.3f) do not overlap. Global replanning needed.",
+            ((int) band.size()), first_gap, first_gap + 1,
+            band.at(first_gap).expansion, band.at(first_gap + 1).expansion);
+      }
+      else
+      {
+        RCLCPP_INFO_THROTTLE(logger_, *clock_, 2000,
+            "Elastic Band is broken. Could not close gaps in band of size %d - no single non-overlapping adjacent pair found on re-check, so the exact failing pair could not be identified. Global replanning needed.",
+            ((int) band.size()));
+      }
       return false;
     }
 
