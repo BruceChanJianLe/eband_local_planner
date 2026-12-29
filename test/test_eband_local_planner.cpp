@@ -103,6 +103,7 @@ protected:
       costmap_ros_->cleanup();
     }
     costmap_ros_.reset();
+    tf_.reset();
     node_.reset();
   }
 
@@ -134,6 +135,7 @@ protected:
       set("plugins", std::vector<std::string>{});
     }
     costmap_ros_->configure();
+    tf_ = costmap_ros_->getTfBuffer();
     node_ = std::make_shared<rclcpp_lifecycle::LifecycleNode>("test_controller");
     fill(0.0, 0.0, MAP_SIZE, MAP_SIZE, nav2_costmap_2d::FREE_SPACE);
   }
@@ -148,7 +150,7 @@ protected:
       node_->declare_parameter(parameter.get_name(), parameter.get_parameter_value());
     }
     planner_ = std::make_shared<EBandPlannerROS>();
-    planner_->configure(node_, "eband", costmap_ros_->getTfBuffer(), costmap_ros_);
+    planner_->configure(node_, "eband", tf_, costmap_ros_);
     planner_->activate();
   }
 
@@ -186,7 +188,7 @@ protected:
     transform.transform.translation.x = pose.x;
     transform.transform.translation.y = pose.y;
     transform.transform.rotation = msg.pose.orientation;
-    costmap_ros_->getTfBuffer()->setTransform(transform, "test", true);
+    tf_->setTransform(transform, "test", true);
   }
 
   geometry_msgs::msg::Twist compute()
@@ -259,6 +261,7 @@ protected:
   }
 
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros_;
+  std::shared_ptr<tf2_ros::Buffer> tf_;  // where moveRobot() puts the pose of the robot
   rclcpp_lifecycle::LifecycleNode::SharedPtr node_;
   std::shared_ptr<EBandPlannerROS> planner_;
   Pose robot_{0.0, 0.0, 0.0};
@@ -347,6 +350,24 @@ TEST_P(EBandDriveTest, acceptsPlanWithOnlyTheGoalInsideTheWindow)
       {2.05, 3.0, 1.0}});
   EXPECT_NO_THROW(planner_->setPlan(path));
   EXPECT_NO_THROW(compute());
+}
+
+TEST_P(EBandDriveTest, refusesPlanWithOnlyTheGoalWithoutRobotPose)
+{
+  createPlanner(World{}, GetParam());
+  // only the planner gets the pose of the robot, the costmap does not
+  planner_->deactivate();
+  planner_->cleanup();
+  tf_ = std::make_shared<tf2_ros::Buffer>(node_->get_clock());
+  planner_->configure(node_, "eband", tf_, costmap_ros_);
+  planner_->activate();
+
+  const Pose goal{4.0, 3.0, 0.0};
+  moveRobot({2.0, 3.0, 0.0});
+  planner_->setPlan(line(robot_, goal, 0.0));
+  EXPECT_THROW(planner_->setPlan(toPath({{2.0, 4.0, 0.0}})), nav2_core::ControllerTFError);
+  // the previous plan is still valid
+  drivesTo(goal);
 }
 
 // ---- distance to obstacles ----

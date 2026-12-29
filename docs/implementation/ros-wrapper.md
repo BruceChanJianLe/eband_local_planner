@@ -28,9 +28,9 @@ sequenceDiagram
     ROS->>ROS: publish band for visualization
 ```
 
-The retry-after-`resetLayers()` step (`eband_local_planner_ros.cpp:366-372`) exists because of a known upstream issue: the global planner can keep returning a path that runs through an obstacle the *local* costmap already knows about (stale global information), so before giving up, the local costmap is cleared once and the conversion is retried. If it still fails, `setPlan` throws `nav2_core::InvalidPath`. The retry is skipped if unknown space is blocked ([`allow_unknown`](../parameters.md#allow_unknown)), because a cleared costmap is all unknown then. The previous plan stays in use if a new one is not accepted.
+The retry-after-`resetLayers()` step (`eband_local_planner_ros.cpp:359-365`) exists because of a known upstream issue: the global planner can keep returning a path that runs through an obstacle the *local* costmap already knows about (stale global information), so before giving up, the local costmap is cleared once and the conversion is retried. If it still fails, `setPlan` throws `nav2_core::InvalidPath`. The retry is skipped if unknown space is blocked ([`allow_unknown`](../parameters.md#allow_unknown)), because a cleared costmap is all unknown then. The previous plan stays in use if a new one is not accepted.
 
-If only one pose of the plan is inside the local window, the pose of the robot is added in front of it, as the band needs two. A plan with only a goal outside of the window is refused.
+If only one pose of the plan is inside the local window, the pose of the robot is added in front of it, as the band needs two. If the pose of the robot is not available, `setPlan` throws `nav2_core::ControllerTFError`. A plan with only a goal outside of the window is refused.
 
 ## The moving-window plan transform
 

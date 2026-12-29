@@ -286,9 +286,7 @@ namespace eband_local_planner{
   {
     const std::vector<geometry_msgs::msg::PoseStamped> previous_plan = global_plan_;
     try {
-      if (!acceptPlan(path)) {
-        global_plan_ = previous_plan;
-      }
+      acceptPlan(path);
     } catch (...) {
       global_plan_ = previous_plan;
       eband_trj_ctrl_->resetVelocity();
@@ -297,7 +295,7 @@ namespace eband_local_planner{
   }
 
 
-  bool EBandPlannerROS::acceptPlan(const nav_msgs::msg::Path & path)
+  void EBandPlannerROS::acceptPlan(const nav_msgs::msg::Path & path)
   {
     //reset the global plan
     global_plan_ = path.poses;
@@ -334,21 +332,16 @@ namespace eband_local_planner{
     // perform the final in-place rotation onto the goal yaw.
     if (transformed_plan_.size() < 2) {
       geometry_msgs::msg::PoseStamped robot_pose;
-      if (costmap_ros_->getRobotPose(robot_pose)) {
-        robot_pose.header.frame_id = costmap_ros_->getGlobalFrameID();
-        robot_pose.header.stamp = transformed_plan_.front().header.stamp;
-        transformed_plan_.insert(transformed_plan_.begin(), robot_pose);
-        RCLCPP_DEBUG(logger_,
-          "Plan reduced to the goal pose only; prepended the robot pose so the "
-          "elastic band stays valid at goal");
-      } else {
-        // No robot pose to build a band from: keep the band we already have
-        // rather than throwing and failing the action at the goal.
-        RCLCPP_WARN(logger_,
-          "Plan reduced to a single pose and the robot pose is unavailable; "
-          "keeping the previous elastic band");
-        return false;
+      if (!costmap_ros_->getRobotPose(robot_pose)) {
+        throw nav2_core::ControllerTFError(
+          "Plan reduced to a single pose and the robot pose is unavailable");
       }
+      robot_pose.header.frame_id = costmap_ros_->getGlobalFrameID();
+      robot_pose.header.stamp = transformed_plan_.front().header.stamp;
+      transformed_plan_.insert(transformed_plan_.begin(), robot_pose);
+      RCLCPP_DEBUG(logger_,
+        "Plan reduced to the goal pose only; prepended the robot pose so the "
+        "elastic band stays valid at goal");
     }
 
     // follow the inflation layer - before the costmap is locked
@@ -388,7 +381,6 @@ namespace eband_local_planner{
 
     // set goal as not reached
     goal_reached_ = false;
-    return true;
   }
 
 
