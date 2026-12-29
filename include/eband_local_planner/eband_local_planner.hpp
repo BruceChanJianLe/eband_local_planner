@@ -165,10 +165,11 @@ namespace eband_local_planner{
       /**
        * @brief Simulates a velocity command and checks the footprint on the way. Looks ahead for one control period plus
        * the distance needed to brake, but not further than the next bubble, as the band is checked on its own.
-       * A turn in place is followed not further than the heading the robot turns to. The control period is always checked in full.
+       * A turn in place, and any turn of a holonomic robot, is followed not further than the heading the robot turns to.
+       * The control period is always checked in full.
        * @param robot_pose current pose of the robot in the frame of the costmap
        * @param command velocity command in the frame of the robot
-       * @param in_final_goal_turn the robot turns to the heading of the last bubble, not towards the next one
+       * @param in_final_goal_turn a differential-drive robot turns to the heading of the last bubble, not towards the next one
        * @return true if the robot does not collide
        */
       bool isCommandCollisionFree(const geometry_msgs::msg::Pose& robot_pose, const geometry_msgs::msg::Twist& command,

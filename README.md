@@ -49,8 +49,10 @@ band and for each velocity command before it is sent. The command is simulated
 for one control period plus the braking distance, which is calculated from
 `max_translational_acceleration` and `max_rotational_acceleration`, but beyond
 the control period not further than the next bubble or, for a turn in place, the
-target heading. A base which cannot brake its turn in time can overshoot the
-target heading, and this overshoot is not checked. If the robot would collide,
+target heading. In holonomic mode, both limits always apply separately: the
+translation ends at the next bubble, the rotation at the target heading. A base
+which cannot brake its turn in time can overshoot the target heading, and this
+overshoot is not checked. If the robot would collide,
 the controller throws a `nav2_core::NoValidControl`, so nav2 stops the robot.
 A robot which is configured with `robot_radius` is checked with the inflated
 cost at its center.
