@@ -37,6 +37,7 @@
 
 #include <eband_local_planner/eband_local_planner.hpp>
 
+#include <nav2_costmap_2d/inflation_layer.hpp>
 
 namespace eband_local_planner{
 
@@ -101,8 +102,32 @@ namespace eband_local_planner{
     equilibrium_relative_overshoot_ = config.eband_equilibrium_relative_overshoot;
     significant_force_ = config.eband_significant_force_lower_bound;
 
-    // use this parameter if a different weight is supplied to the costmap in dyn reconfigure
+    // only used if the costmap has no inflation layer
     costmap_weight_ = config.costmap_weight;
+    updateCostScalingFactor();
+  }
+
+  void EBandPlanner::updateCostScalingFactor()
+  {
+    double factor = costmap_weight_;
+
+    for(const auto& layer : *costmap_ros_->getLayeredCostmap()->getPlugins())
+    {
+      if(!std::dynamic_pointer_cast<nav2_costmap_2d::InflationLayer>(layer))
+        continue;
+
+      double layer_factor = 0.0;
+      if(costmap_ros_->get_parameter(layer->getName() + ".cost_scaling_factor", layer_factor) && layer_factor > 0.0)
+      {
+        factor = layer_factor;
+        if(factor != costmap_weight_)
+          RCLCPP_WARN_ONCE(logger_, "costmap_weight (%f) is ignored, using the cost_scaling_factor (%f) of the inflation layer",
+              costmap_weight_, factor);
+      }
+      break;
+    }
+
+    cost_scaling_factor_ = factor;
   }
 
   void EBandPlanner::setVisualization(std::shared_ptr<EBandVisualization> eband_visual)
@@ -1787,7 +1812,7 @@ namespace eband_local_planner{
 
     unsigned int cell_x, cell_y;
     unsigned char disc_cost;
-    double weight = costmap_weight_;
+    double weight = cost_scaling_factor_;
 
     // read distance to nearest obstacle directly from costmap
     // (does not take into account shape and kinematic properties)

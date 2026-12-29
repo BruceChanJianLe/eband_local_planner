@@ -334,6 +334,9 @@ namespace eband_local_planner{
       }
     }
 
+    // follow the inflation layer - before the costmap is locked
+    eband_->updateCostScalingFactor();
+
     // lock the costmap while the band is (re)built from it
     std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> costmap_lock(
       *(costmap_ros_->getCostmap()->getMutex()));
@@ -395,6 +398,9 @@ namespace eband_local_planner{
     std::vector<geometry_msgs::msg::PoseStamped> tmp_plan;
     tmp_plan.assign(1, global_pose);
     eband_local_planner::AddAtPosition add_frames_at = add_front;
+
+    // follow the inflation layer - before the costmap is locked
+    eband_->updateCostScalingFactor();
 
     // lock the costmap during band optimization - the nav2 costmap is updated concurrently
     std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> costmap_lock(

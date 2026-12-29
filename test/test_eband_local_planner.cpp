@@ -272,6 +272,61 @@ TEST_P(EBandDriveTest, acceptsPlanWithOnlyTheGoalInsideTheWindow)
   EXPECT_NO_THROW(compute());
 }
 
+// ---- distance to obstacles ----
+
+class EBandDistanceTest : public EBandTest
+{
+protected:
+  // expansion of a bubble 1.0 m away from a wall
+  double expansion(EBandPlanner & band_planner)
+  {
+    std::vector<Bubble> band;
+    EXPECT_TRUE(band_planner.setPlan(line({3.0, 2.0, 0.0}, {3.0, 3.0, 0.0}, 0.0).poses));
+    EXPECT_TRUE(band_planner.getBand(band));
+    return band.empty() ? 0.0 : band.front().expansion;
+  }
+
+  void paintWall()
+  {
+    fill(0.0, 0.0, MAP_SIZE, MAP_SIZE, nav2_costmap_2d::FREE_SPACE);
+    fill(4.0, 0.0, MAP_SIZE, MAP_SIZE, nav2_costmap_2d::LETHAL_OBSTACLE);
+    inflate();
+  }
+};
+
+TEST_F(EBandDistanceTest, usesCostScalingFactorOfInflationLayer)
+{
+  World world;
+  world.cost_scaling_factor = 3.0;
+  createCostmap(world);
+  paintWall();
+  EBandPlanner band_planner;
+  band_planner.initialize(node_, costmap_ros_);
+  band_planner.setParameters(EBandConfig{});
+  // 1.0 m to the wall minus the radius of the robot
+  EXPECT_NEAR(expansion(band_planner), 0.8, 1.5 * RESOLUTION);
+
+  // the factor may change at runtime
+  costmap_ros_->set_parameter(rclcpp::Parameter("inflation.cost_scaling_factor", 5.0));
+  paintWall();
+  band_planner.updateCostScalingFactor();
+  EXPECT_NEAR(expansion(band_planner), 0.8, 1.5 * RESOLUTION);
+}
+
+TEST_F(EBandDistanceTest, usesCostmapWeightWithoutInflationLayer)
+{
+  World world;
+  world.inflation = false;
+  createCostmap(world);
+  fill(0.0, 0.0, MAP_SIZE, MAP_SIZE, 100);
+  EBandPlanner band_planner;
+  band_planner.initialize(node_, costmap_ros_);
+  EBandConfig config;
+  config.costmap_weight = 4.0;
+  band_planner.setParameters(config);
+  EXPECT_NEAR(expansion(band_planner), -std::log(100.0 / 252.0) / 4.0, 1e-6);
+}
+
 }  // namespace
 
 int main(int argc, char ** argv)
