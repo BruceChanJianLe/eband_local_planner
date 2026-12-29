@@ -144,11 +144,10 @@ namespace eband_local_planner{
     private:
 
       /**
-       * @brief Does the work of setPlan(), which restores the previous global plan if this one is not accepted
+       * @brief Does the work of setPlan(), which restores the previous global plan if this throws
        * @param path the global plan
-       * @return false if the previous elastic band is kept
        */
-      bool acceptPlan(const nav_msgs::msg::Path & path);
+      void acceptPlan(const nav_msgs::msg::Path & path);
 
       /**
        * @brief Does the work of computeVelocityCommands(), which resets the controller if this throws

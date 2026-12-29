@@ -189,6 +189,24 @@ protected:
     costmap_ros_->getTfBuffer()->setTransform(transform, "test", true);
   }
 
+  // the robot pose is known in the map frame, but not in the odom frame of the costmap: the two
+  // transforms on the way have no common time. moveRobot() makes it available again.
+  void loseRobotPose()
+  {
+    auto set = [this](
+      const std::string & parent, const std::string & child, int stamp, bool is_static) {
+        geometry_msgs::msg::TransformStamped transform;
+        transform.header.frame_id = parent;
+        transform.header.stamp.sec = stamp;
+        transform.child_frame_id = child;
+        transform.transform.rotation.w = 1.0;
+        costmap_ros_->getTfBuffer()->setTransform(transform, "test", is_static);
+      };
+    set("odom", "map", 2, false);
+    set("map", "robot", 1, false);
+    set("robot", "base_link", 0, true);
+  }
+
   geometry_msgs::msg::Twist compute()
   {
     return planner_->computeVelocityCommands(toMsg(robot_), velocity_, nullptr).twist;
@@ -322,6 +340,30 @@ TEST_P(EBandDriveTest, acceptsPlanWithOnlyTheGoalInsideTheWindow)
       {2.05, 3.0, 1.0}});
   EXPECT_NO_THROW(planner_->setPlan(path));
   EXPECT_NO_THROW(compute());
+}
+
+TEST_P(EBandDriveTest, refusesPlanReducedToTheGoalWithoutRobotPose)
+{
+  createPlanner(World{}, GetParam());
+  const Pose previous_goal{4.0, 3.0, 0.0};
+  moveRobot({2.0, 3.0, 0.0});
+  planner_->setPlan(line(robot_, previous_goal, 0.0));
+
+  // long enough not to be interpolated, but only the new goal is close to the robot
+  auto path = toPath(
+    {{-9.0, 1.0, 0.0}, {-8.0, 1.0, 0.0}, {-7.0, 1.0, 0.0}, {-6.0, 1.0, 0.0}, {-5.0, 1.0, 0.0},
+      {0.5, 1.0, 0.0}});
+  for (auto & pose : path.poses) {
+    pose.header.frame_id = "map";
+  }
+  loseRobotPose();
+  geometry_msgs::msg::PoseStamped robot_pose;
+  ASSERT_FALSE(costmap_ros_->getRobotPose(robot_pose));
+  EXPECT_THROW(planner_->setPlan(path), nav2_core::PlannerException);
+
+  // the previous plan is still valid
+  moveRobot(robot_);
+  drivesTo(previous_goal);
 }
 
 // ---- distance to obstacles ----
