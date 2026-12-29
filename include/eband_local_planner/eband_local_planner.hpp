@@ -174,6 +174,7 @@ namespace eband_local_planner{
       double significant_force_; ///@brief lower bound for absolute value of force below which it is treated as insignificant (no recursive approximation)
       double costmap_weight_; ///<@brief scaling factor which is used if the costmap has no inflation layer
       double cost_scaling_factor_; ///<@brief scaling factor in use to convert costs to distances
+      bool unknown_is_blocked_; ///<@brief treat unknown space as obstacle - never set if the costmap does not track unknown space
 
       // pointer to locally created objects (delete - except for smart-ptrs:)
       std::shared_ptr<EBandVisualization> eband_visual_; // pointer to visualization object

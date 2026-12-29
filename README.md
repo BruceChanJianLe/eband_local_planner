@@ -72,6 +72,7 @@ Parameters
 | `eband_equilibrium_relative_overshoot` | 0.75 | overshoot ratio treated as significant |
 | `eband_significant_force_lower_bound` | 0.15 | force magnitude below which forces are ignored |
 | `costmap_weight` | 10.0 | only used if the costmap has no inflation layer: weight used to invert costmap cost into a metric distance. Otherwise the `cost_scaling_factor` of the inflation layer is used, also when it changes at runtime |
+| `allow_unknown` | false | treat unknown space inside the costmap as free instead of blocked. Without effect if the costmap does not track unknown space (`track_unknown_space`) |
 | `marker_lifetime` | 0.5 | lifetime of the RViz markers |
 
 Changes with respect to the ROS1 version
