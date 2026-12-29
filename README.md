@@ -9,6 +9,16 @@ It implements the Elastic Band method on the SE2 manifold.
 This branch targets **ROS2 Jazzy**. For the original ROS1 (move_base
 `nav_core::BaseLocalPlanner`) implementation see the `master` branch.
 
+**The top speed in open space can be lower than with earlier versions of this
+branch.** For example, it drops from 0.77 to 0.46 of `max_vel_lin` with a robot
+radius of 0.22 m, an `inflation_radius` of 0.55 m and otherwise default settings
+in differential mode. These numbers are computed from the code, not measured.
+The reason: the free distance around the robot is now limited to what the
+costmap proves, which is the `inflation_radius` minus the inscribed radius of
+the robot, and the controller derives its speed from this distance. To raise the
+speed again, increase `inflation_radius` (of the costmap's inflation layer) or
+`bubble_velocity_multiplier`.
+
 Usage
 -----
 
@@ -67,7 +77,7 @@ Parameters
 | `max_rotational_acceleration` | 1.5 | rotational acceleration bound (holonomic mode), and deceleration assumed when a command is checked for collisions (both modes) |
 | `rotation_correction_threshold` | 0.5 | distance to goal above which heading correction is applied |
 | `differential_drive` | true | use the differential-drive control mode |
-| `bubble_velocity_multiplier` | 2.0 | scales the velocity allowed by the bubble expansion |
+| `bubble_velocity_multiplier` | 2.0 | scales the velocity allowed by the bubble expansion. Raise it if a small `inflation_radius` keeps the robot below `max_vel_lin` in open space |
 | `rotation_threshold_multiplier` | 1.0 | scales the in-place-rotation trigger threshold |
 | `disallow_hysteresis` | false | disable goal-tolerance hysteresis |
 | `eband_min_relative_overlap` | 0.7 | minimum relative bubble overlap to treat bubbles as connected |
@@ -79,7 +89,7 @@ Parameters
 | `eband_equilibrium_approx_max_recursion_depth` | 4 | recursion bound for the equilibrium approximation |
 | `eband_equilibrium_relative_overshoot` | 0.75 | overshoot ratio treated as significant |
 | `eband_significant_force_lower_bound` | 0.15 | force magnitude below which forces are ignored |
-| `costmap_weight` | 10.0 | only used if the costmap has no inflation layer: weight used to invert costmap cost into a metric distance. Otherwise the `cost_scaling_factor` of the inflation layer is used, also when it changes at runtime. Its `inflation_radius` minus the inscribed radius of the robot limits the distance assumed in free space |
+| `costmap_weight` | 10.0 | only used if the costmap has no inflation layer: weight used to invert costmap cost into a metric distance. Otherwise the `cost_scaling_factor` of the inflation layer is used, also when it changes at runtime. Its `inflation_radius` minus the inscribed radius of the robot limits the distance assumed in free space, so a small `inflation_radius` also lowers the reachable speed. If it is not larger than the inscribed radius, the distance is only one cell and the robot hardly moves faster than `min_vel_lin` |
 | `allow_unknown` | false | treat unknown space inside the costmap as free instead of blocked. The space outside of the costmap may be part of the plan in both cases, but by default no command moves the robot into it. Without effect if the costmap does not track unknown space (`track_unknown_space`) |
 | `marker_lifetime` | 0.5 | lifetime of the RViz markers |
 
