@@ -359,7 +359,7 @@ namespace eband_local_planner{
     plan_start_end_counter_ = start_end_counts;
 
     // let eband refine the plan before starting continuous operation (to smooth sampling based plans)
-    eband_->optimizeBand();
+    eband_->optimizeBand(plan_start_end_counter_.at(1) <= 1);
 
     costmap_lock.unlock();
 
@@ -473,11 +473,12 @@ namespace eband_local_planner{
     // update Elastic Band (react on obstacle from costmap, ...)
     RCLCPP_DEBUG(logger_, "Calling optimization method for elastic band");
     std::vector<eband_local_planner::Bubble> current_band;
-    if(!eband_->optimizeBand())
+    if(!eband_->optimizeBand(plan_start_end_counter_.at(1) <= 1))
     {
       // display current band
       if(eband_->getBand(current_band))
         eband_visual_->publishBand("bubbles", current_band);
+      eband_trj_ctrl_->resetVelocity();
       throw nav2_core::NoValidControl("Optimization failed - Band invalid - No controls available");
     }
 
@@ -502,6 +503,17 @@ namespace eband_local_planner{
     if(!eband_trj_ctrl_->getTwist(cmd_twist, goal_reached_))
     {
       throw nav2_core::NoValidControl("Failed to calculate Twist from band in Trajectory Controller");
+    }
+
+    // never send a command which moves the robot into an obstacle - it does not follow the band exactly
+    costmap_lock.lock();
+    const bool collision_free = eband_->isCommandCollisionFree(global_pose.pose, cmd_twist);
+    costmap_lock.unlock();
+    if(!collision_free)
+    {
+      // the robot will be stopped - do not go on accelerating from this command
+      eband_trj_ctrl_->resetVelocity();
+      throw nav2_core::NoValidControl("Velocity command would move the robot into an obstacle");
     }
 
     // set retrieved commands to reference variable
