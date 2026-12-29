@@ -312,6 +312,31 @@ TEST_P(EBandDriveTest, acceptsPlanWithOnlyTheGoal)
   EXPECT_NO_THROW(compute());
 }
 
+TEST_P(EBandDriveTest, reachesGoalWithPlanOfOnePose)
+{
+  createPlanner(World{}, GetParam());
+  const Pose goal{4.0, 3.5, 0.0};
+  moveRobot({2.0, 3.0, 0.0});
+  planner_->setPlan(toPath({goal}));
+  drivesTo(goal);
+}
+
+TEST_P(EBandDriveTest, reachesGoalWithPlanOfTwoPoses)
+{
+  createPlanner(World{}, GetParam());
+  const Pose goal{4.0, 3.5, 0.0};
+  moveRobot({2.0, 3.0, 0.0});
+  planner_->setPlan(toPath({robot_, goal}));
+  drivesTo(goal);
+}
+
+TEST_P(EBandDriveTest, refusesPlanWithOnlyAGoalOutsideTheWindow)
+{
+  createPlanner(World{}, GetParam());
+  moveRobot({3.0, 3.0, 0.0});
+  EXPECT_THROW(planner_->setPlan(toPath({{11.0, 3.0, 0.0}})), nav2_core::InvalidPath);
+}
+
 TEST_P(EBandDriveTest, acceptsPlanWithOnlyTheGoalInsideTheWindow)
 {
   // more than one pose, but only the goal is close to the robot
