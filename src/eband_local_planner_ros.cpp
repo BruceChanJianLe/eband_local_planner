@@ -149,6 +149,7 @@ namespace eband_local_planner{
     declare_and_get_double("eband_equilibrium_relative_overshoot", config_.eband_equilibrium_relative_overshoot);
     declare_and_get_double("eband_significant_force_lower_bound", config_.eband_significant_force_lower_bound);
     declare_and_get_double("costmap_weight", config_.costmap_weight);
+    declare_and_get_bool("allow_unknown", config_.allow_unknown);
 
     declare_and_get_double("marker_lifetime", config_.marker_lifetime);
 
@@ -228,6 +229,7 @@ namespace eband_local_planner{
           const bool value = parameter.as_bool();
           if (param == "differential_drive") config_.differential_drive = value;
           else if (param == "disallow_hysteresis") config_.disallow_hysteresis = value;
+          else if (param == "allow_unknown") config_.allow_unknown = value;
         }
       }
     }

@@ -105,6 +105,8 @@ namespace eband_local_planner{
     // only used if the costmap has no inflation layer
     costmap_weight_ = config.costmap_weight;
     updateCostScalingFactor();
+
+    unknown_is_blocked_ = !config.allow_unknown && costmap_ros_->getLayeredCostmap()->isTrackingUnknown();
   }
 
   void EBandPlanner::updateCostScalingFactor()
@@ -1818,7 +1820,8 @@ namespace eband_local_planner{
     // (does not take into account shape and kinematic properties)
     // get cell for coordinates of bubble center
     if(!costmap_->worldToMap(center_pose.position.x, center_pose.position.y, cell_x, cell_y)) {
-      // probably at the edge of the costmap - this value should be recovered soon
+      // outside of the costmap, which the global plan normally leaves - not blocked even if unknown space is,
+      // this value should be recovered soon as the costmap moves with the robot
       disc_cost = 1;
     } else {
       // get cost for this cell
@@ -1845,10 +1848,13 @@ namespace eband_local_planner{
     }	else if (disc_cost == nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE) {
       // footprint is definitely inside an obstacle - still bad
       distance = 0.0;
+    } else if (disc_cost == nav2_costmap_2d::NO_INFORMATION && unknown_is_blocked_) {
+      // there might be an obstacle
+      distance = 0.0;
     } else {
       if (disc_cost == 0) { // freespace, no estimate of distance
         disc_cost = 1; // lowest non freespace cost
-      } else if (disc_cost == 255) { // unknown space, we should never be here
+      } else if (disc_cost == nav2_costmap_2d::NO_INFORMATION) { // unknown space, treated as freespace
         disc_cost = 1;
       }
       double factor = ((double) disc_cost) / (nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE - 1);

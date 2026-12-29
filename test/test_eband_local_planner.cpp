@@ -327,6 +327,53 @@ TEST_F(EBandDistanceTest, usesCostmapWeightWithoutInflationLayer)
   EXPECT_NEAR(expansion(band_planner), -std::log(100.0 / 252.0) / 4.0, 1e-6);
 }
 
+// ---- unknown space ----
+
+class EBandUnknownTest : public EBandTest
+{
+protected:
+  // plan through a stripe of unknown space
+  void planThroughUnknown()
+  {
+    fill(3.0, 0.0, 3.3, MAP_SIZE, nav2_costmap_2d::NO_INFORMATION);
+    moveRobot({2.0, 3.0, 0.0});
+    planner_->setPlan(line(robot_, {4.0, 3.0, 0.0}, 0.0));
+    compute();
+  }
+};
+
+TEST_F(EBandUnknownTest, unknownSpaceIsBlockedByDefault)
+{
+  World world;
+  world.track_unknown = true;
+  createPlanner(world, true);
+  EXPECT_THROW(planThroughUnknown(), nav2_core::InvalidPath);
+}
+
+TEST_F(EBandUnknownTest, unknownSpaceCanBeAllowed)
+{
+  World world;
+  world.track_unknown = true;
+  createPlanner(world, true, {rclcpp::Parameter("eband.allow_unknown", true)});
+  EXPECT_NO_THROW(planThroughUnknown());
+}
+
+TEST_F(EBandUnknownTest, costmapWithoutUnknownSpaceIsNotAffected)
+{
+  createPlanner(World{}, true);
+  EXPECT_NO_THROW(planThroughUnknown());
+}
+
+TEST_F(EBandUnknownTest, planMayLeaveTheCostmap)
+{
+  World world;
+  world.track_unknown = true;
+  createPlanner(world, true);
+  moveRobot({4.0, 3.0, 0.0});
+  EXPECT_NO_THROW(planner_->setPlan(line(robot_, {9.0, 3.0, 0.0}, 0.0)));
+  EXPECT_NO_THROW(compute());
+}
+
 }  // namespace
 
 int main(int argc, char ** argv)
