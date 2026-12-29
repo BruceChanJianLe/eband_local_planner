@@ -1688,13 +1688,13 @@
 <tr>
 <td>Bubble radius from costmap cost</td>
 <td><code>calcObstacleKinematicDistance()</code></td>
-<td><code>1777-1834</code></td>
+<td><code>2031-2092</code></td>
 <td><a href="../algorithm/bubbles/">Bubbles</a>, <a href="../mathematics/#bubble-expansion">Mathematics</a></td>
 </tr>
 <tr>
 <td>Path → band conversion</td>
 <td><code>convertPlanToBand()</code></td>
-<td><code>1839-1894</code></td>
+<td><code>2097-2152</code></td>
 <td><a href="../implementation/eband-planner/#band-construction-convertplantoband"><code>EBandPlanner</code></a></td>
 </tr>
 <tr>
@@ -1706,85 +1706,103 @@
 <tr>
 <td>Gap-closing / redundancy removal</td>
 <td><code>refineBand()</code>, <code>removeAndFill()</code></td>
-<td><code>470-509</code>, <code>512-672</code></td>
+<td><code>724-763</code>, <code>766-926</code></td>
 <td><a href="../algorithm/bubbles/#filling-gaps">Bubbles</a></td>
 </tr>
 <tr>
 <td>Recursive gap bisection</td>
 <td><code>fillGap()</code></td>
-<td><code>675-816</code></td>
+<td><code>929-1070</code></td>
 <td><a href="../algorithm/bubbles/#filling-gaps">Bubbles</a></td>
 </tr>
 <tr>
 <td>Bubble connectivity test</td>
 <td><code>checkOverlap()</code></td>
-<td><code>1676-1701</code></td>
+<td><code>1930-1955</code></td>
 <td><a href="../algorithm/bubbles/#what-makes-two-bubbles-connected">Bubbles</a>, <a href="../mathematics/#bubble-connectivity-overlap">Mathematics</a></td>
 </tr>
 <tr>
 <td>Midpoint interpolation for gap-filling</td>
 <td><code>interpolateBubbles()</code></td>
-<td><code>1649-1670</code></td>
+<td><code>1886-1927</code></td>
 <td><a href="../implementation/eband-planner/#refinement-refineband-removeandfill-fillgap"><code>EBandPlanner</code></a></td>
 </tr>
 <tr>
 <td>Straight-line distance between bubbles</td>
 <td><code>calcBubbleDistance()</code></td>
-<td><code>1704-1736</code></td>
+<td><code>1958-1990</code></td>
 <td><a href="../algorithm/bubbles/#what-makes-two-bubbles-connected">Bubbles</a></td>
 </tr>
 <tr>
 <td>Bubble-to-bubble difference vector</td>
 <td><code>calcBubbleDifference()</code></td>
-<td><code>1739-1774</code></td>
+<td><code>1993-2028</code></td>
 <td><a href="../mathematics/#internal-force">Mathematics</a></td>
 </tr>
 <tr>
 <td>Internal (tension) force</td>
 <td><code>calcInternalForces()</code></td>
-<td><code>1358-1433</code></td>
+<td><code>1612-1687</code></td>
 <td><a href="../algorithm/forces/#internal-force-straighten-out">Forces</a>, <a href="../mathematics/#internal-force">Mathematics</a></td>
 </tr>
 <tr>
 <td>External (repulsion) force</td>
 <td><code>calcExternalForces()</code></td>
-<td><code>1436-1572</code></td>
+<td><code>1690-1826</code></td>
 <td><a href="../algorithm/forces/#external-force-stay-away-from-obstacles">Forces</a>, <a href="../mathematics/#external-force">Mathematics</a></td>
 </tr>
 <tr>
 <td>Force superposition</td>
 <td><code>getForcesAt()</code></td>
-<td><code>1320-1355</code></td>
+<td><code>1574-1609</code></td>
 <td><a href="../implementation/eband-planner/#forces-getforcesat-calcinternalforces-calcexternalforces-suppresstangentialforces"><code>EBandPlanner</code></a></td>
 </tr>
 <tr>
 <td>Tangential-component removal</td>
 <td><code>suppressTangentialForces()</code></td>
-<td><code>1575-1627</code></td>
+<td><code>1829-1881</code></td>
 <td><a href="../algorithm/forces/#combining-and-filtering-the-forces">Forces</a>, <a href="../mathematics/#combining-forces-tangential-suppression">Mathematics</a></td>
+</tr>
+<tr>
+<td>Decay rate and free-space limit from the inflation layer</td>
+<td><code>updateInflationParameters()</code></td>
+<td><code>125-153</code></td>
+<td><a href="../algorithm/bubbles/#where-the-radius-comes-from">Bubbles</a></td>
+</tr>
+<tr>
+<td>Footprint check of the band</td>
+<td><code>isBandInCollision()</code>, <code>isPoseInCollision()</code></td>
+<td><code>668-721</code>, <code>608-665</code></td>
+<td><a href="../implementation/eband-planner/#footprint-checks"><code>EBandPlanner</code></a></td>
+</tr>
+<tr>
+<td>Footprint check of a command</td>
+<td><code>isCommandCollisionFree()</code></td>
+<td><code>531-603</code></td>
+<td><a href="../implementation/eband-planner/#footprint-checks"><code>EBandPlanner</code></a></td>
 </tr>
 <tr>
 <td>Outer optimization loop</td>
 <td><code>optimizeBand()</code></td>
-<td><code>390-465</code></td>
+<td><code>441-528</code></td>
 <td><a href="../algorithm/optimization-loop/#sweeping-the-whole-band">Optimization Loop</a></td>
 </tr>
 <tr>
 <td>One forward+backward sweep</td>
 <td><code>modifyBandArtificialForce()</code></td>
-<td><code>821-973</code></td>
+<td><code>1075-1227</code></td>
 <td><a href="../algorithm/optimization-loop/#sweeping-the-whole-band">Optimization Loop</a></td>
 </tr>
 <tr>
 <td>Single-bubble move + adaptive step</td>
 <td><code>applyForces()</code></td>
-<td><code>976-1183</code></td>
+<td><code>1230-1437</code></td>
 <td><a href="../algorithm/optimization-loop/#one-bubbles-move-adaptive-step-size">Optimization Loop</a>, <a href="../mathematics/#applying-a-force-the-adaptive-step">Mathematics</a></td>
 </tr>
 <tr>
 <td>Bisection equilibrium search</td>
 <td><code>moveApproximateEquilibrium()</code></td>
-<td><code>1186-1317</code></td>
+<td><code>1440-1571</code></td>
 <td><a href="../algorithm/optimization-loop/#when-a-step-overshoots-the-equilibrium-approximation">Optimization Loop</a>, <a href="../mathematics/#equilibrium-approximation-bounded-bisection">Mathematics</a></td>
 </tr>
 </tbody>
@@ -1803,25 +1821,25 @@
 <tr>
 <td>Diff-drive control law (default)</td>
 <td><code>getTwistDifferentialDrive()</code></td>
-<td><code>165-338</code></td>
+<td><code>170-343</code></td>
 <td><a href="../implementation/trajectory-controller/#differential-drive-mode-default">Trajectory Controller</a></td>
 </tr>
 <tr>
 <td>Holonomic virtual-mass control law</td>
 <td><code>getTwist()</code></td>
-<td><code>341-682</code></td>
+<td><code>346-687</code></td>
 <td><a href="../implementation/trajectory-controller/#holonomic-mode-differential_drive-false">Trajectory Controller</a>, <a href="../mathematics/#the-trajectory-controllers-control-law-holonomic-mode">Mathematics</a></td>
 </tr>
 <tr>
 <td>Braking-distance speed limit</td>
 <td><code>getBubbleTargetVel()</code></td>
-<td><code>685-742</code></td>
+<td><code>690-747</code></td>
 <td><a href="../mathematics/#braking-distance-speed-limit">Mathematics</a></td>
 </tr>
 <tr>
 <td>Final safety clamp</td>
 <td><code>limitTwist()</code></td>
-<td><code>837-890</code></td>
+<td><code>842-895</code></td>
 <td><a href="../implementation/trajectory-controller/#limittwist-the-final-safety-clamp">Trajectory Controller</a></td>
 </tr>
 <tr>
@@ -1852,37 +1870,37 @@
 <tr>
 <td>Plugin lifecycle</td>
 <td><code>configure()</code>/<code>activate()</code>/<code>deactivate()</code>/<code>cleanup()</code></td>
-<td><code>50-99</code>, <code>241-265</code></td>
+<td><code>50-99</code>, <code>243-267</code></td>
 <td><a href="../implementation/ros-wrapper/#lifecycle">ROS Wrapper</a></td>
 </tr>
 <tr>
 <td>Installing a new global plan</td>
 <td><code>setPlan()</code></td>
-<td><code>283-339</code></td>
+<td><code>285-384</code></td>
 <td><a href="../implementation/ros-wrapper/#setplan-installing-a-new-global-plan">ROS Wrapper</a></td>
 </tr>
 <tr>
 <td>Per-cycle control</td>
 <td><code>computeVelocityCommands()</code></td>
-<td><code>342-485</code></td>
+<td><code>387-557</code></td>
 <td><a href="../implementation/ros-wrapper/#computevelocitycommands-the-per-cycle-call">ROS Wrapper</a></td>
 </tr>
 <tr>
 <td>nav2 speed-limit zones</td>
 <td><code>setSpeedLimit()</code></td>
-<td><code>488-510</code></td>
+<td><code>560-582</code></td>
 <td><a href="../implementation/ros-wrapper/#setspeedlimit-honoring-speed-limited-zones">ROS Wrapper</a></td>
 </tr>
 <tr>
 <td>Live parameter updates</td>
 <td><code>dynamicParametersCallback()</code></td>
-<td><code>178-238</code></td>
+<td><code>179-240</code></td>
 <td><a href="../parameters/">Parameter Reference</a></td>
 </tr>
 <tr>
 <td>Parameter loading</td>
 <td><code>loadParameters()</code></td>
-<td><code>102-158</code></td>
+<td><code>102-159</code></td>
 <td><a href="../parameters/">Parameter Reference</a></td>
 </tr>
 <tr>
@@ -1983,11 +2001,6 @@
 </tr>
 </thead>
 <tbody>
-<tr>
-<td><code>footprint_spec_</code> member</td>
-<td><code>EBandPlanner</code>, <code>eband_local_planner.hpp:177</code></td>
-<td>Assigned once, never read; <code>getCircumscribedRadius()</code> is used everywhere instead. See <a href="../implementation/eband-planner/#known-dead-code"><code>EBandPlanner</code></a>.</td>
-</tr>
 <tr>
 <td><code>bubbleHeadingToMarker()</code></td>
 <td><code>EBandVisualization</code></td>

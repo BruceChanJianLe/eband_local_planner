@@ -1588,7 +1588,7 @@
 <h2 id="data-structures">Data structures<a class="headerlink" href="#data-structures" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong><code>Bubble</code></strong> (<code>conversions_and_types.hpp:68-72</code>) - a pose plus a radius. See <a href="../algorithm/bubbles/">Bubbles &amp; the Bubble Chain</a>.</li>
-<li><strong><code>EBandConfig</code></strong> (<code>conversions_and_types.hpp:77-115</code>) - a plain struct holding all ~28 tunable parameters with their defaults, replacing what used to be a ROS1 <code>dynamic_reconfigure</code> generated config. <code>EBandPlannerROS</code> owns the single source-of-truth instance (<code>config_</code>) and pushes copies into the other three classes via <code>distributeParameters()</code> whenever a parameter changes.</li>
+<li><strong><code>EBandConfig</code></strong> (<code>conversions_and_types.hpp:77-116</code>) - a plain struct holding all ~28 tunable parameters with their defaults, replacing what used to be a ROS1 <code>dynamic_reconfigure</code> generated config. <code>EBandPlannerROS</code> owns the single source-of-truth instance (<code>config_</code>) and pushes copies into the other three classes via <code>distributeParameters()</code> whenever a parameter changes.</li>
 <li><strong><code>std::vector&lt;Bubble&gt;</code></strong> is the band itself - no dedicated "Band" class, just a vector, manipulated directly by <code>EBandPlanner</code>'s private methods.</li>
 </ul>
 <h2 id="the-per-cycle-update-end-to-end">The per-cycle update, end to end<a class="headerlink" href="#the-per-cycle-update-end-to-end" title="Permanent link">&para;</a></h2>
@@ -1608,6 +1608,7 @@
     ROS-&gt;&gt;CTRL: setBand(band), setVelocity(velocity)
     ROS-&gt;&gt;CTRL: getTwist() / getTwistDifferentialDrive()
     CTRL--&gt;&gt;ROS: Twist cmd, goal_reached
+    ROS-&gt;&gt;EBP: isCommandCollisionFree() - footprint check
     ROS--&gt;&gt;CS: TwistStamped</code></pre>
 <p>Two details worth flagging up front (both covered in depth on the <a href="ros-wrapper/"><code>EBandPlannerROS</code></a> page): the local costmap is <strong>locked</strong> for the portion of this sequence that reads it (the <code>addFrames</code>/<code>optimizeBand</code> calls) and explicitly unlocked before the trajectory controller runs, since nav2 costmaps update concurrently on their own thread; and <code>setPlan()</code> (called separately, whenever the global plan changes) does its own moving-window transform and an initial <code>optimizeBand()</code> pass before this per-cycle loop ever starts.</p>
 <p>Continue to <a href="eband-planner/"><code>EBandPlanner</code></a> for the core algorithm's code, or jump to <a href="../ros-integration/">ROS &amp; Nav2 Integration</a> for the surrounding nav2 architecture instead of the code-level detail.</p>

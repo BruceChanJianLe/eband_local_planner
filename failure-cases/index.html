@@ -1490,6 +1490,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#unknown-space" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unknown space
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#plan-with-a-single-pose" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plan with a single pose
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#bad-footprint" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1628,6 +1650,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#unknown-space" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unknown space
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#plan-with-a-single-pose" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plan with a single pose
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#bad-footprint" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1697,15 +1741,31 @@
 <p><strong>Diagnosis:</strong> watch whether the band gradually smooths out over several <em>consecutive</em> control cycles rather than within a single cycle - that's expected and fine. It's only a problem if it never seems to finish converging even after many cycles with a static environment.</p>
 <p><strong>Solution:</strong> raise <a href="../parameters/#num_iterations_eband_optimization"><code>num_iterations_eband_optimization</code></a> (cheap fix, more CPU per cycle) or raise <a href="../parameters/#eband_equilibrium_approx_max_recursion_depth"><code>eband_equilibrium_approx_max_recursion_depth</code></a> if individual bubbles specifically seem to be the slow part (visible via the <a href="../playground/optimization-animation/">Optimization Animation playground</a>).</p>
 <h2 id="incorrect-inflation-layer-configuration">Incorrect inflation layer configuration<a class="headerlink" href="#incorrect-inflation-layer-configuration" title="Permanent link">&para;</a></h2>
-<p><strong>Symptoms:</strong> bubble radii look plausible in open space but subtly "wrong" near obstacles - either uncomfortably close-hugging or unnecessarily wide berths, without any of the force-gain parameters looking obviously mistuned.</p>
-<p><strong>Cause:</strong> <code>calcObstacleKinematicDistance()</code> recovers a metric distance from costmap cost by inverting the inflation layer's exponential decay formula, using this plugin's <strong>own</strong> <code>costmap_weight</code> as the assumed decay rate (<a href="../algorithm/bubbles/#where-the-radius-comes-from">Bubbles &amp; the Bubble Chain</a>). If <code>costmap_weight</code> doesn't match the inflation layer's actual <code>cost_scaling_factor</code>, the recovered "distance" is systematically off - smaller obstacles look farther away than they are (if <code>costmap_weight</code> is too high) or closer than they are (if too low).</p>
-<p><strong>Diagnosis:</strong> compare <code>eband_local_planner</code>'s <code>costmap_weight</code> parameter against the <code>cost_scaling_factor</code> configured on your local costmap's inflation layer. They're independent parameters in independent parts of your nav2 config - nothing enforces they match.</p>
-<p><strong>Solution:</strong> set <code>costmap_weight</code> equal to your inflation layer's <code>cost_scaling_factor</code>. See <a href="../parameters/#costmap_weight">Parameter Reference - <code>costmap_weight</code></a>.</p>
+<p><strong>Symptoms:</strong> the robot is slower in open space than <code>max_vel_lin</code> allows, or it keeps little distance to obstacles, without any of the force-gain parameters looking obviously mistuned.</p>
+<p><strong>Cause:</strong> bubble radii are recovered from the costs of the inflation layer (<a href="../algorithm/bubbles/#where-the-radius-comes-from">Bubbles &amp; the Bubble Chain</a>), so they can only be as good as the inflation. A cell without inflation proves a free distance of <code>inflation_radius</code> minus the inscribed radius of the robot and no more. A small <code>inflation_radius</code> therefore means small bubbles, less repulsion from obstacles and a lower speed.</p>
+<p><strong>Diagnosis:</strong> look at the bubbles in open space in RViz. If all of them have the same radius, <code>inflation_radius</code> minus the inscribed radius, this limit is active.</p>
+<p><strong>Solution:</strong> increase the <code>inflation_radius</code> of the local costmap. In differential mode, a higher <a href="../parameters/"><code>bubble_velocity_multiplier</code></a> also brings the speed back.</p>
+<div class="admonition note">
+<p class="admonition-title">Fixed: <code>costmap_weight</code> had to match <code>cost_scaling_factor</code></p>
+<p>The decay rate used to be a second setting, and with a wrong value all distances were wrong. It is now read from the inflation layer. <a href="../parameters/#costmap_weight"><code>costmap_weight</code></a> is only a fallback for a costmap without this layer.</p>
+</div>
+<h2 id="unknown-space">Unknown space<a class="headerlink" href="#unknown-space" title="Permanent link">&para;</a></h2>
+<p><strong>Symptoms:</strong> <code>setPlan</code> throws <code>nav2_core::InvalidPath</code>, or the robot stops with <code>nav2_core::NoValidControl</code>, although no obstacle is visible in the local costmap.</p>
+<p><strong>Cause:</strong> with <code>track_unknown_space</code> enabled, cells without information count as blocked. They used to count as free, so the band was planned through space no sensor had seen.</p>
+<p><strong>Diagnosis:</strong> show the local costmap in RViz and look for unknown cells on the path or under the footprint.</p>
+<p><strong>Solution:</strong> make sure that the sensors clear the space around the robot. If unknown cells are harmless in your setup, set <a href="../parameters/#allow_unknown"><code>allow_unknown</code></a> to <code>true</code>.</p>
+<h2 id="plan-with-a-single-pose">Plan with a single pose<a class="headerlink" href="#plan-with-a-single-pose" title="Permanent link">&para;</a></h2>
+<p>A robot which is already at its goal can get a plan with only the goal pose. The band needs two poses, so this used to fail the whole navigation at the goal. The pose of the robot is now added in front, and the robot turns to the heading of the goal.</p>
+<p>A plan with only a goal <em>outside</em> of the local costmap window is still refused with <code>nav2_core::InvalidPath</code>.</p>
 <h2 id="bad-footprint">Bad footprint<a class="headerlink" href="#bad-footprint" title="Permanent link">&para;</a></h2>
-<p><strong>Symptoms:</strong> the robot either grazes obstacles it should have cleared, or refuses to enter spaces that are genuinely passable, in a way that doesn't correlate with any of the eband-specific parameters.</p>
-<p><strong>Cause:</strong> <code>getCircumscribedRadius()</code> (<code>conversions_and_types.cpp:206-224</code>) computes the robot's circumscribed-circle radius from <code>costmap_ros_-&gt;getRobotFootprint()</code>, and that radius is used pervasively throughout the planner and controller to convert angular quantities into linear "pseudo-distances" (see <a href="../implementation/eband-planner/">Implementation Walkthrough - <code>EBandPlanner</code></a>). If your footprint in the nav2 config is wrong (too large, too small, or degenerate - a single point or empty polygon), every one of those conversions is wrong too.</p>
+<p><strong>Symptoms:</strong> the robot either grazes obstacles it should have cleared, or refuses to enter spaces that are genuinely passable (<code>nav2_core::NoValidControl</code>), in a way that doesn't correlate with any of the eband-specific parameters.</p>
+<p><strong>Cause:</strong> <code>getCircumscribedRadius()</code> (<code>conversions_and_types.cpp:206-224</code>) computes the robot's circumscribed-circle radius from <code>costmap_ros_-&gt;getRobotFootprint()</code>, and that radius is used pervasively throughout the planner and controller to convert angular quantities into linear "pseudo-distances" (see <a href="../implementation/eband-planner/">Implementation Walkthrough - <code>EBandPlanner</code></a>). The footprint itself is moved along the band and along each command before it is sent (<a href="../implementation/eband-planner/#footprint-checks">Footprint checks</a>). If your footprint in the nav2 config is wrong (too large, too small, or degenerate - a single point or empty polygon), every one of those conversions and checks is wrong too.</p>
 <p><strong>Diagnosis:</strong> check your nav2 <code>local_costmap</code> footprint (or <code>robot_radius</code>) configuration against the robot's actual physical dimensions. A degenerate/empty footprint is specifically guarded against in this port - <code>getCircumscribedRadius()</code> falls back to a hardcoded 0.3m with a one-time warning rather than dividing by zero - so if you see that warning in the logs, your footprint configuration is effectively missing or malformed.</p>
 <p><strong>Solution:</strong> fix the footprint/<code>robot_radius</code> in your costmap configuration; this isn't something <code>eband_local_planner</code>'s own parameters can compensate for.</p>
+<div class="admonition note">
+<p class="admonition-title">Fixed: corners of long robots</p>
+<p>Only the cost at the center of each bubble used to be checked, which covers the inscribed circle. A long robot could hit an obstacle with its front or its corners. A robot configured with <code>robot_radius</code> has no corners and is still checked at its center.</p>
+</div>
 <h2 id="tf-problems">TF problems<a class="headerlink" href="#tf-problems" title="Permanent link">&para;</a></h2>
 <p><strong>Symptoms:</strong> intermittent <code>nav2_core::ControllerTFError</code> exceptions, especially right after startup or after a lifecycle transition; or a robot that behaves as if its pose is lagging reality.</p>
 <p><strong>Cause:</strong> <code>computeVelocityCommands()</code> transforms the incoming pose into the costmap's global frame, and <code>transformGlobalPlan()</code> separately transforms the stored global plan into that same frame, both with a bounded 0.5s wait on the <code>tf2_ros::Buffer</code> (see <a href="../ros-integration/#tf">ROS &amp; Nav2 Integration - TF</a>). If the transform tree isn't fully connected yet (e.g. <code>odom</code>→<code>base_link</code> publishing hasn't started, or <code>map</code>→<code>odom</code> from a localization node is delayed), these throw rather than silently using a stale transform.</p>

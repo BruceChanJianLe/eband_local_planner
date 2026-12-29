@@ -1127,6 +1127,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#robot-is-slow-in-open-space" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Robot is slow in open space
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#robot-cuts-corners" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1595,6 +1606,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#robot-is-slow-in-open-space" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Robot is slow in open space
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#robot-cuts-corners" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1663,17 +1685,21 @@
 <p><strong>Relevant parameters:</strong> <a href="../parameters/#eband_internal_force_gain"><code>eband_internal_force_gain</code></a>, <a href="../parameters/#eband_external_force_gain"><code>eband_external_force_gain</code></a>, <a href="../parameters/#num_iterations_eband_optimization"><code>num_iterations_eband_optimization</code></a>, <a href="../parameters/#k_prop"><code>k_prop</code></a>, <a href="../parameters/#k_damp"><code>k_damp</code></a>, <a href="../parameters/#virtual_mass"><code>virtual_mass</code></a>.</p>
 <p><strong>Expected tradeoffs:</strong> lowering both force gains (keeping their ratio) reduces oscillation but also reduces how strongly the band reacts to new obstacles at all; raising <code>num_iterations_eband_optimization</code> fixes it "for free" in CPU-cheap terms but costs more per-cycle compute. In holonomic mode, increasing <code>k_damp</code> relative to <code>k_prop</code> (more damping) trades oscillation for a sluggish, slower-to-react response.</p>
 <h2 id="robot-hugs-walls">Robot hugs walls<a class="headerlink" href="#robot-hugs-walls" title="Permanent link">&para;</a></h2>
-<p><strong>Why it happens:</strong> the band settled into a shape that runs closer to one obstacle than it should, most often because <code>eband_external_force_gain</code> is too low relative to <code>eband_internal_force_gain</code> - the "straighten the path" pull is winning over the "stay away from the wall" push wherever the global path already ran close to a wall. It can also happen if <code>costmap_weight</code> doesn't match your inflation layer's <code>cost_scaling_factor</code> (see <a href="../parameters/#costmap_weight">Parameter Reference - <code>costmap_weight</code></a>): the recovered "distance" the external force is computed from is then systematically wrong, and can under-estimate how close the robot really is.</p>
-<p><strong>Relevant parameters:</strong> <a href="../parameters/#eband_external_force_gain"><code>eband_external_force_gain</code></a> (raise it), <a href="../parameters/#eband_internal_force_gain"><code>eband_internal_force_gain</code></a> (or lower this instead), <a href="../parameters/#costmap_weight"><code>costmap_weight</code></a> (verify against your inflation layer first).</p>
+<p><strong>Why it happens:</strong> the band settled into a shape that runs closer to one obstacle than it should, most often because <code>eband_external_force_gain</code> is too low relative to <code>eband_internal_force_gain</code> - the "straighten the path" pull is winning over the "stay away from the wall" push wherever the global path already ran close to a wall. It can also happen if the <code>inflation_radius</code> of your local costmap is small: outside of the inflated area there is no repulsion at all (see <a href="../failure-cases/#incorrect-inflation-layer-configuration">Common Failure Cases</a>).</p>
+<p><strong>Relevant parameters:</strong> <a href="../parameters/#eband_external_force_gain"><code>eband_external_force_gain</code></a> (raise it), <a href="../parameters/#eband_internal_force_gain"><code>eband_internal_force_gain</code></a> (or lower this instead), and the <code>inflation_radius</code> of the local costmap's inflation layer.</p>
 <p><strong>Expected tradeoffs:</strong> raising <code>eband_external_force_gain</code> too far overcorrects into hugging the <em>opposite</em> wall in a corridor (the band gets pushed by both sides and settles off-center), or makes the band twitchy near any obstacle at all. Try the <a href="../playground/obstacle-repulsion/">Obstacle Repulsion playground</a> to build intuition for how much push a given gain actually produces before changing this on a real robot.</p>
 <h2 id="robot-gets-stuck">Robot gets stuck<a class="headerlink" href="#robot-gets-stuck" title="Permanent link">&para;</a></h2>
 <p><strong>Why it happens:</strong> two very different mechanisms produce "stuck," and they call for opposite fixes:</p>
 <ul>
-<li><strong>The band itself fails to optimize</strong> (see <a href="../failure-cases/#band-snapping-band-breaking">Common Failure Cases - Band snapping</a>) - a gap between two bubbles can't be closed because an obstacle sits between them, or a bubble's own position is found to be in collision. This throws <code>nav2_core::NoValidControl</code>, and "stuck" here means nav2's recovery behaviors are kicking in (or failing to), not that the controller is quietly doing nothing.</li>
+<li><strong>The band itself fails to optimize</strong> (see <a href="../failure-cases/#band-snapping-band-breaking">Common Failure Cases - Band snapping</a>) - a gap between two bubbles can't be closed because an obstacle sits between them, a bubble's own position is found to be in collision, or the footprint collides somewhere along the band or on the way of the next command. This throws <code>nav2_core::NoValidControl</code>, and "stuck" here means nav2's recovery behaviors are kicking in (or failing to), not that the controller is quietly doing nothing.</li>
 <li><strong>The band is valid, but the trajectory controller's speed limit collapses to near zero</strong> - usually the <a href="../mathematics/#braking-distance-speed-limit">braking-distance limit</a> triggering because <code>max_acceleration</code> is set higher than the robot can really achieve (so the limit <em>thinks</em> it has more stopping margin than it does, and nav2's actual low-level safety logic separately refuses to command that speed) or because bubble radii are legitimately small in a cluttered area and <code>max_acceleration</code> is honestly (correctly) small, capping speed hard.</li>
 </ul>
 <p><strong>Relevant parameters:</strong> <a href="../parameters/#eband_min_relative_overlap"><code>eband_min_relative_overlap</code></a> (lower it, if bubbles are failing to connect in genuinely-passable space), <a href="../parameters/#max_acceleration"><code>max_acceleration</code></a>, <a href="../parameters/#max_vel_lin--min_vel_lin"><code>min_vel_lin</code></a> (make sure it isn't fighting the braking-distance limit down near zero).</p>
 <p><strong>Expected tradeoffs:</strong> lowering <code>eband_min_relative_overlap</code> to get through tight spaces makes the connectivity check weaker everywhere, not just where you need it - see <a href="#robot-cannot-pass-narrow-corridors">narrow corridors</a> below for the more targeted fix.</p>
+<h2 id="robot-is-slow-in-open-space">Robot is slow in open space<a class="headerlink" href="#robot-is-slow-in-open-space" title="Permanent link">&para;</a></h2>
+<p><strong>Why it happens:</strong> the speed follows the bubble radius, and in open space the radius is limited to what the costmap proves: <code>inflation_radius</code> minus the inscribed radius of the robot. For example, a robot with a radius of 0.22 m and an <code>inflation_radius</code> of 0.55 m reaches 0.46 of <code>max_vel_lin</code> with otherwise default settings in differential mode (computed, not measured). Before this limit, bubbles in open space were larger than proven, and the same robot reached 0.77.</p>
+<p><strong>Relevant parameters:</strong> the <code>inflation_radius</code> of the local costmap's inflation layer (raise it), or in differential mode <a href="../parameters/"><code>bubble_velocity_multiplier</code></a> (raise it).</p>
+<p><strong>Expected tradeoffs:</strong> a larger <code>inflation_radius</code> costs some CPU time in the costmap and makes the band keep more distance to obstacles. A higher <code>bubble_velocity_multiplier</code> also raises the speed close to obstacles.</p>
 <h2 id="robot-cuts-corners">Robot cuts corners<a class="headerlink" href="#robot-cuts-corners" title="Permanent link">&para;</a></h2>
 <p><strong>Why it happens:</strong> this is the internal (tension) force doing exactly what it's designed to do - straighten the path - a bit too enthusiastically relative to how much the external force is pushing back near the corner's obstacle. <code>eband_internal_force_gain</code> too high (or <code>eband_external_force_gain</code> too low) relative to each other is almost always the cause.</p>
 <p><strong>Relevant parameters:</strong> <a href="../parameters/#eband_internal_force_gain"><code>eband_internal_force_gain</code></a>, <a href="../parameters/#eband_external_force_gain"><code>eband_external_force_gain</code></a>.</p>

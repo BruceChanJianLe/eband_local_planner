@@ -1720,7 +1720,7 @@
 
 <h1 id="mathematical-explanation">Mathematical Explanation<a class="headerlink" href="#mathematical-explanation" title="Permanent link">&para;</a></h1>
 <p>This page writes out every formula the planner actually evaluates, in the order they're used: turning a pose into a bubble radius, computing forces, and turning forces into motion. Each formula gets three things: <strong>what it computes</strong>, its <strong>intuition</strong> in plain English, and its <strong>effect</strong> on the optimization. If you want the surrounding algorithmic story instead of the raw formulas, read <a href="../algorithm/">The Elastic Band Algorithm</a> first - this page assumes you've seen that.</p>
-<p>Throughout, <span class="arithmatex">\(\gamma\)</span> = <code>costmap_weight</code>, <span class="arithmatex">\(k_i\)</span> = <code>eband_internal_force_gain</code>, <span class="arithmatex">\(k_e\)</span> = <code>eband_external_force_gain</code>, and bubble <span class="arithmatex">\(i\)</span> has center <span class="arithmatex">\(c_i = (x_i, y_i)\)</span> and expansion (radius) <span class="arithmatex">\(r_i\)</span>.</p>
+<p>Throughout, <span class="arithmatex">\(\gamma\)</span> = the <code>cost_scaling_factor</code> of the inflation layer (<code>costmap_weight</code> without this layer), <span class="arithmatex">\(k_i\)</span> = <code>eband_internal_force_gain</code>, <span class="arithmatex">\(k_e\)</span> = <code>eband_external_force_gain</code>, and bubble <span class="arithmatex">\(i\)</span> has center <span class="arithmatex">\(c_i = (x_i, y_i)\)</span> and expansion (radius) <span class="arithmatex">\(r_i\)</span>.</p>
 <h2 id="bubble-expansion">Bubble expansion<a class="headerlink" href="#bubble-expansion" title="Permanent link">&para;</a></h2>
 <p>The costmap's inflation layer computes a <strong>cost</strong> from a <strong>distance</strong>:</p>
 <div class="arithmatex">\[
@@ -1730,10 +1730,10 @@
 <div class="arithmatex">\[
 r = -\frac{1}{\gamma}\ln\!\left(\frac{\text{cost}}{C_{\max}-1}\right)
 \]</div>
-<p>using the planner's own <code>costmap_weight</code> (<span class="arithmatex">\(\gamma\)</span>) as the assumed decay rate, with <code>cost = 0</code> (lethal or inscribed-obstacle cost) short-circuited to <span class="arithmatex">\(r = 0\)</span>, and free space (<code>cost == 0</code>) floored at <code>cost = 1</code> to keep the logarithm defined.</p>
+<p>with <span class="arithmatex">\(\gamma = \gamma_{\text{layer}}\)</span>, read from the inflation layer. Lethal and inscribed-obstacle cost, and by default unknown space, are short-circuited to <span class="arithmatex">\(r = 0\)</span>. Free space (<code>cost == 0</code>) is floored at <code>cost = 1</code> to keep the logarithm defined. The result is limited to <code>inflation_radius</code> minus the inscribed radius (at least one cell), because the costmap proves no more free distance than that.</p>
 <div class="admonition note">
 <p class="admonition-title">Intuition</p>
-<p>This is just "invert the exponential decay to get distance back out of cost." If <span class="arithmatex">\(\gamma\)</span> in this formula doesn't match the inflation layer's real <span class="arithmatex">\(\gamma_{\text{layer}}\)</span>, you get a radius that's still qualitatively correct (small near obstacles, large in open space) but not numerically equal to the true physical distance. That's exactly why <code>costmap_weight</code> needs to be tuned to match your inflation layer - see <a href="../parameters/#costmap_weight">Parameter Reference - <code>costmap_weight</code></a>.</p>
+<p>This is just "invert the exponential decay to get distance back out of cost." Both sides use the same decay rate, so <span class="arithmatex">\(r\)</span> is the real distance up to the resolution of the costmap. Only without an inflation layer does the rate come from <a href="../parameters/#costmap_weight"><code>costmap_weight</code></a>.</p>
 </div>
 <div class="admonition note">
 <p class="admonition-title">Effect on optimization</p>

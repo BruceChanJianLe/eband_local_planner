@@ -981,6 +981,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#footprint-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Footprint checks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#known-dead-code" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1622,6 +1633,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#footprint-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Footprint checks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#known-dead-code" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1658,7 +1680,7 @@
 
 
 <h1 id="ebandplanner"><code>EBandPlanner</code><a class="headerlink" href="#ebandplanner" title="Permanent link">&para;</a></h1>
-<p>Source: <code>include/eband_local_planner/eband_local_planner.hpp</code>, <code>src/eband_local_planner.cpp</code> (1924 lines - the bulk of the algorithm lives here).</p>
+<p>Source: <code>include/eband_local_planner/eband_local_planner.hpp</code>, <code>src/eband_local_planner.cpp</code> (2182 lines - the bulk of the algorithm lives here).</p>
 <p>This class owns exactly one thing: the current band (<code>std::vector&lt;Bubble&gt; elastic_band_</code>) and the logic to build, verify, and optimize it. It never publishes anything or talks to <code>tf</code>/lifecycle machinery directly - that's <a href="../ros-wrapper/"><code>EBandPlannerROS</code></a>'s job.</p>
 <h2 id="public-surface">Public surface<a class="headerlink" href="#public-surface" title="Permanent link">&para;</a></h2>
 <table>
@@ -1671,7 +1693,7 @@
 <tbody>
 <tr>
 <td><code>initialize(node, costmap_ros)</code></td>
-<td>Store the costmap pointer, cache <code>footprint_spec_</code> (see <a href="#known-dead-code">Known dead code</a> below)</td>
+<td>Store the costmap pointer and the footprint</td>
 </tr>
 <tr>
 <td><code>setParameters(EBandConfig)</code></td>
@@ -1686,7 +1708,15 @@
 <td>Splice new poses onto either end of the existing band (used every cycle to attach the current robot pose at the front and newly-visible plan poses at the back)</td>
 </tr>
 <tr>
-<td><code>optimizeBand()</code></td>
+<td><code>updateInflationParameters()</code></td>
+<td>Read <code>cost_scaling_factor</code> and <code>inflation_radius</code> from the inflation layer</td>
+</tr>
+<tr>
+<td><code>isCommandCollisionFree(pose, command, in_final_goal_turn)</code></td>
+<td><a href="#footprint-checks">Check a command</a> with the footprint before it is sent</td>
+</tr>
+<tr>
+<td><code>optimizeBand(band_ends_at_goal)</code></td>
 <td>Run the full <a href="#the-optimization-loop-optimizeband-modifybandartificialforce-applyforces-moveapproximateequilibrium">optimization loop</a></td>
 </tr>
 <tr>
@@ -1696,22 +1726,22 @@
 </tbody>
 </table>
 <h2 id="band-construction-convertplantoband">Band construction - <code>convertPlanToBand</code><a class="headerlink" href="#band-construction-convertplantoband" title="Permanent link">&para;</a></h2>
-<p><code>convertPlanToBand()</code> (<code>eband_local_planner.cpp:1839-1894</code>) walks the input pose list and computes a <code>Bubble</code> for each one via <code>calcObstacleKinematicDistance()</code> - see <a href="../../algorithm/bubbles/">Bubbles &amp; the Bubble Chain</a> and <a href="../../mathematics/#bubble-expansion">Mathematical Explanation - Bubble expansion</a> for the cost-to-distance formula itself. If any pose's expansion comes back <code>0</code> (already in collision on the <em>local</em> costmap, even though the global planner thought it was fine), the whole conversion fails immediately - <code>setPlan()</code> propagates that failure up to <code>EBandPlannerROS</code>, which retries once after clearing the local costmap (see <a href="../../ros-integration/">ROS &amp; Nav2 Integration</a>) before giving up.</p>
+<p><code>convertPlanToBand()</code> (<code>eband_local_planner.cpp:2097-2152</code>) walks the input pose list and computes a <code>Bubble</code> for each one via <code>calcObstacleKinematicDistance()</code> - see <a href="../../algorithm/bubbles/">Bubbles &amp; the Bubble Chain</a> and <a href="../../mathematics/#bubble-expansion">Mathematical Explanation - Bubble expansion</a> for the cost-to-distance formula itself. If any pose's expansion comes back <code>0</code> (already in collision on the <em>local</em> costmap, even though the global planner thought it was fine), the whole conversion fails immediately - <code>setPlan()</code> propagates that failure up to <code>EBandPlannerROS</code>, which, unless unknown space is blocked, retries once after clearing the local costmap (see <a href="../../ros-integration/">ROS &amp; Nav2 Integration</a>) before giving up.</p>
 <h2 id="refinement-refineband-removeandfill-fillgap">Refinement - <code>refineBand</code> / <code>removeAndFill</code> / <code>fillGap</code><a class="headerlink" href="#refinement-refineband-removeandfill-fillgap" title="Permanent link">&para;</a></h2>
-<p><code>refineBand()</code> (<code>470-509</code>) is a divide-and-conquer recursion over the whole band, via <code>removeAndFill()</code> (<code>512-672</code>):</p>
+<p><code>refineBand()</code> (<code>724-763</code>) is a divide-and-conquer recursion over the whole band, via <code>removeAndFill()</code> (<code>766-926</code>):</p>
 <ul>
 <li>If the two ends of a sub-interval already overlap, everything strictly between them is redundant and gets erased.</li>
 <li>Otherwise it splits at the midpoint and recurses on both halves; after both halves succeed, it re-checks whether the bubbles just inside the split point can also be merged away.</li>
-<li>If two adjacent bubbles neither overlap nor have anything between them, that's a genuine gap, handled by <code>fillGap()</code> (<code>675-816</code>) - see <a href="../../algorithm/bubbles/#filling-gaps">Bubbles &amp; the Bubble Chain - Filling gaps</a> for the recursive-bisection description. <code>fillGap()</code> failing (an obstacle sits at an interpolated midpoint) is what makes the whole band "broken" - see <a href="../../failure-cases/#band-snapping-band-breaking">Common Failure Cases</a>.</li>
+<li>If two adjacent bubbles neither overlap nor have anything between them, that's a genuine gap, handled by <code>fillGap()</code> (<code>929-1070</code>) - see <a href="../../algorithm/bubbles/#filling-gaps">Bubbles &amp; the Bubble Chain - Filling gaps</a> for the recursive-bisection description. <code>fillGap()</code> failing (an obstacle sits at an interpolated midpoint) is what makes the whole band "broken" - see <a href="../../failure-cases/#band-snapping-band-breaking">Common Failure Cases</a>.</li>
 </ul>
-<p><code>interpolateBubbles()</code> (<code>1649-1670</code>) computes the actual midpoint used by <code>fillGap</code>: straight averaging for x/y/z, and the geodesic (<code>angles::normalize_angle</code>) midpoint for yaw. A code comment flags this as a simplification - a real spline or kinematically-aware interpolation was considered but never implemented, so gap-filling is always a straight-line guess, not a curve that respects the robot's turning radius.</p>
+<p><code>interpolateBubbles()</code> (<code>1886-1927</code>) computes the actual midpoint used by <code>fillGap</code>: straight averaging for x/y/z, and the geodesic (<code>angles::normalize_angle</code>) midpoint for yaw. A code comment flags this as a simplification - a real spline or kinematically-aware interpolation was considered but never implemented, so gap-filling is always a straight-line guess, not a curve that respects the robot's turning radius.</p>
 <h2 id="forces-getforcesat-calcinternalforces-calcexternalforces-suppresstangentialforces">Forces - <code>getForcesAt</code> / <code>calcInternalForces</code> / <code>calcExternalForces</code> / <code>suppressTangentialForces</code><a class="headerlink" href="#forces-getforcesat-calcinternalforces-calcexternalforces-suppresstangentialforces" title="Permanent link">&para;</a></h2>
 <p>These four functions implement exactly the formulas in <a href="../../mathematics/">Mathematical Explanation</a>:</p>
 <ul>
-<li><code>calcInternalForces()</code> (<code>1358-1433</code>) - the normalized-neighbor-pull formula.</li>
-<li><code>calcExternalForces()</code> (<code>1436-1572</code>) - the six-point finite-difference gradient sample (edges at <code>center ± expansion</code> in x, y, and yaw).</li>
-<li><code>suppressTangentialForces()</code> (<code>1575-1627</code>) - the vector-rejection that discards the along-path component.</li>
-<li><code>getForcesAt()</code> (<code>1320-1355</code>) is the thin wrapper that calls the first two and adds them together.</li>
+<li><code>calcInternalForces()</code> (<code>1612-1687</code>) - the normalized-neighbor-pull formula.</li>
+<li><code>calcExternalForces()</code> (<code>1690-1826</code>) - the six-point finite-difference gradient sample (edges at <code>center ± expansion</code> in x, y, and yaw).</li>
+<li><code>suppressTangentialForces()</code> (<code>1829-1881</code>) - the vector-rejection that discards the along-path component.</li>
+<li><code>getForcesAt()</code> (<code>1574-1609</code>) is the thin wrapper that calls the first two and adds them together.</li>
 </ul>
 <p>All four early-return (zero force, success) when <code>band.size() &lt;= 2</code> - a band of just start+goal has no interior bubbles to push around.</p>
 <div class="admonition note">
@@ -1721,19 +1751,25 @@
 <h2 id="the-optimization-loop-optimizeband-modifybandartificialforce-applyforces-moveapproximateequilibrium">The optimization loop - <code>optimizeBand</code> / <code>modifyBandArtificialForce</code> / <code>applyForces</code> / <code>moveApproximateEquilibrium</code><a class="headerlink" href="#the-optimization-loop-optimizeband-modifybandartificialforce-applyforces-moveapproximateequilibrium" title="Permanent link">&para;</a></h2>
 <p>Covered in full, formula-first, in <a href="../../algorithm/optimization-loop/">The Optimization Loop</a> and <a href="../../mathematics/#applying-a-force-the-adaptive-step">Mathematical Explanation</a>. The code-level structure:</p>
 <ul>
-<li><code>optimizeBand(std::vector&lt;Bubble&gt;&amp;)</code> (<code>390-465</code>) - the outer loop: recompute every expansion, <code>refineBand</code>, then <code>num_optim_iterations_</code> repetitions of <code>modifyBandArtificialForce</code> + <code>refineBand</code>.</li>
-<li><code>modifyBandArtificialForce()</code> (<code>821-973</code>) - one forward sweep (index 1 → size-2) then one backward sweep (size-2 → 1) over interior bubbles, calling <code>applyForces</code> on each.</li>
-<li><code>applyForces()</code> (<code>976-1183</code>) - moves one bubble by <code>expansion * force</code>, checks the result isn't in collision, checks connectivity to both neighbors is still satisfiable, and (if the move overshot) calls into <code>moveApproximateEquilibrium()</code>.</li>
-<li><code>moveApproximateEquilibrium()</code> (<code>1186-1317</code>) - the bounded bisection search described in <a href="../../mathematics/#equilibrium-approximation-bounded-bisection">Mathematical Explanation</a>.</li>
+<li><code>optimizeBand(std::vector&lt;Bubble&gt;&amp;)</code> (<code>441-528</code>) - the outer loop: recompute every expansion, <code>refineBand</code>, then <code>num_optim_iterations_</code> repetitions of <code>modifyBandArtificialForce</code> + <code>refineBand</code>.</li>
+<li><code>modifyBandArtificialForce()</code> (<code>1075-1227</code>) - one forward sweep (index 1 → size-2) then one backward sweep (size-2 → 1) over interior bubbles, calling <code>applyForces</code> on each.</li>
+<li><code>applyForces()</code> (<code>1230-1437</code>) - moves one bubble by <code>expansion * force</code>, checks the result isn't in collision, checks connectivity to both neighbors is still satisfiable, and (if the move overshot) calls into <code>moveApproximateEquilibrium()</code>.</li>
+<li><code>moveApproximateEquilibrium()</code> (<code>1440-1571</code>) - the bounded bisection search described in <a href="../../mathematics/#equilibrium-approximation-bounded-bisection">Mathematical Explanation</a>.</li>
 </ul>
 <div class="admonition note">
 <p class="admonition-title">Fixed bug: force-magnitude computation</p>
 <p>Both <code>applyForces</code> and <code>moveApproximateEquilibrium</code> need to compare the <em>magnitude</em> of the old and new force to decide whether an overshoot is "significant." The original code computed that magnitude as <code>sqrt(F.x² + F.x² + Torque.z²)</code> - the <code>F.y</code> term was accidentally a second copy of <code>F.x</code>. This ROS2 port fixed it to the correct <code>sqrt(F.x² + F.y² + Torque.z²)</code>. Before the fix, the overshoot-significance test systematically double-weighted the x-component of force while ignoring y entirely, biasing which axis "won" the significance check. See <a href="../../failure-cases/">Common Failure Cases</a> and <a href="../../code-references/">Code References</a> for the full list of bugs fixed during the port.</p>
 </div>
-<h2 id="known-dead-code">Known dead code<a class="headerlink" href="#known-dead-code" title="Permanent link">&para;</a></h2>
-<p>Two things worth knowing about if you're reading the source directly, so you don't spend time chasing them:</p>
+<h2 id="footprint-checks">Footprint checks<a class="headerlink" href="#footprint-checks" title="Permanent link">&para;</a></h2>
+<p>The bubble radius covers the inscribed circle of the robot. The rest of the footprint is checked in two places:</p>
 <ul>
-<li><code>footprint_spec_</code> (<code>eband_local_planner.hpp:177</code>) is populated once in <code>initialize()</code> and never read again - every actual shape-dependent computation instead calls <code>getCircumscribedRadius(*costmap_ros_)</code> directly (which re-queries the costmap's footprint itself each time).</li>
+<li><strong>Along the band</strong>, at the end of <code>optimizeBand()</code>: <code>isBandInCollision()</code> moves the footprint from bubble to bubble. The heading is the direction of travel, because planners like NavFn do not set one, and the heading of the goal at the end. If only the optimization moved the band into a collision, the band without it is used. Otherwise <code>optimizeBand()</code> fails.</li>
+<li><strong>Before each command</strong>: <code>isCommandCollisionFree()</code> simulates the command for one control period plus the braking distance, but beyond the control period not further than the next bubble or the target heading. Space outside of the costmap counts as unknown here, but as free along the band.</li>
+</ul>
+<p>Both use <code>isPoseInCollision()</code>, which checks the cost at the center and every cell under the edges of the footprint. For a robot configured with <code>robot_radius</code>, the cost at the center is sufficient.</p>
+<h2 id="known-dead-code">Known dead code<a class="headerlink" href="#known-dead-code" title="Permanent link">&para;</a></h2>
+<p>Worth knowing about if you're reading the source directly, so you don't spend time chasing it:</p>
+<ul>
 <li>Force-vector publishing (<code>EBandVisualization::publishForce</code>/<code>publishForceList</code>) is only ever called from inside <code>#ifdef DEBUG_EBAND_</code> blocks, and that macro is commented out by default (<code>eband_local_planner.hpp:41</code>) - so in a normal build, no force-vector markers are published to RViz at all. See <a href="../visualization/">Visualization</a>.</li>
 </ul>
 <p>Next: <a href="../trajectory-controller/"><code>EBandTrajectoryCtrl</code></a> - how the optimized band becomes a velocity command.</p>

@@ -1121,17 +1121,6 @@
   
 </li>
       
-        <li class="md-nav__item">
-  <a href="#two-parameters-youll-find-in-the-header-but-not-above" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Two parameters you'll find in the header but not above
-      
-    </span>
-  </a>
-  
-</li>
-      
     </ul>
   
 </nav>
@@ -1616,17 +1605,6 @@
   
 </li>
       
-        <li class="md-nav__item">
-  <a href="#two-parameters-youll-find-in-the-header-but-not-above" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Two parameters you'll find in the header but not above
-      
-    </span>
-  </a>
-  
-</li>
-      
     </ul>
   
 </nav>
@@ -1653,7 +1631,7 @@
 
 
 <h1 id="parameter-reference">Parameter Reference<a class="headerlink" href="#parameter-reference" title="Permanent link">&para;</a></h1>
-<p>Every parameter lives in the <code>EBandConfig</code> struct (<code>conversions_and_types.hpp:77-115</code>), is declared with its default in <code>EBandPlannerROS::loadParameters()</code> (<code>eband_local_planner_ros.cpp:102-158</code>), and can be changed at runtime via <code>ros2 param set</code> (all of them are wired into <code>dynamicParametersCallback</code>). They're grouped below the same way the underlying control law groups them, not alphabetically - read a group together and the parameters make more sense as a set.</p>
+<p>Every parameter lives in the <code>EBandConfig</code> struct (<code>conversions_and_types.hpp:77-116</code>), is declared with its default in <code>EBandPlannerROS::loadParameters()</code> (<code>eband_local_planner_ros.cpp:102-159</code>), and can be changed at runtime via <code>ros2 param set</code> (all of them are wired into <code>dynamicParametersCallback</code>). They're grouped below the same way the underlying control law groups them, not alphabetically - read a group together and the parameters make more sense as a set.</p>
 <p>Each entry follows the same template: <strong>what it is</strong>, <strong>default</strong>, <strong>source</strong>, <strong>what it means mathematically</strong>, <strong>what it does to robot behavior in practice</strong>, <strong>a realistic range</strong>, and <strong>the mistake people actually make with it</strong>.</p>
 <h2 id="goal-tolerance-velocity-bounds">Goal tolerance &amp; velocity bounds<a class="headerlink" href="#goal-tolerance-velocity-bounds" title="Permanent link">&para;</a></h2>
 <details class="note">
@@ -1719,10 +1697,11 @@
 <p><strong>Recommended range:</strong> 0.3 - 1.5. Think of this as tuning "how much like a heavy vs. light physical object should the control response feel."</p>
 </details>
 <details class="note">
-<summary><code>max_translational_acceleration</code> / <code>max_rotational_acceleration</code> - defaults <code>0.5</code> / <code>1.5</code></summary>
-<p><strong>Math meaning:</strong> hard clamps on the virtual-mass acceleration law's output, independent of <code>max_acceleration</code> (below, which is used for a different purpose - the braking-distance speed limit).</p>
-<p><strong>Practical effect:</strong> these are what actually prevent the holonomic control law from commanding an unrealistically sharp acceleration change in one control cycle, regardless of how aggressive <code>k_prop</code>/<code>k_damp</code>/<code>virtual_mass</code> are set.</p>
+<summary><code>max_translational_acceleration</code> / <code>max_rotational_acceleration</code> - defaults <code>0.5</code> / <code>1.5</code> - <code>getTwist()</code>, <code>isCommandCollisionFree()</code></summary>
+<p><strong>Math meaning:</strong> in holonomic mode, hard clamps on the virtual-mass acceleration law's output, independent of <code>max_acceleration</code> (below, which is used for a different purpose - the braking-distance speed limit).</p>
+<p><strong>Practical effect:</strong> these are what actually prevent the holonomic control law from commanding an unrealistically sharp acceleration change in one control cycle, regardless of how aggressive <code>k_prop</code>/<code>k_damp</code>/<code>virtual_mass</code> are set. In <strong>both</strong> control modes they are also the deceleration assumed when a command is <a href="../implementation/eband-planner/#footprint-checks">checked with the footprint</a>: lower values mean a longer braking distance, so obstacles are noticed earlier.</p>
 <p><strong>Recommended range:</strong> match your robot's real safe acceleration limits (in m/s² and rad/s² respectively).</p>
+<p><strong>Common mistake:</strong> leaving these at values the base cannot reach because "they only matter in holonomic mode" - the check then assumes a shorter braking distance than the robot really has.</p>
 </details>
 <p><a id="ctrl_rate"></a></p>
 <details class="note">
@@ -1750,7 +1729,7 @@
 <summary><code>bubble_velocity_multiplier</code> - default <code>2.0</code> - <code>getTwistDifferentialDrive()</code></summary>
 <p><strong>Math meaning:</strong> scales the current bubble's radius when computing the forward-driving linear velocity ceiling (<code>velocity_multiplier × 0.7 × bubble_radius × max_vel_lin × cos(angular_error)</code>).</p>
 <p><strong>Practical effect:</strong> directly controls how strongly bubble size (i.e. local free space) throttles speed - a larger value lets the robot drive close to <code>max_vel_lin</code> even in moderately-sized bubbles; a smaller value keeps speed conservatively tied to how much open space is actually verified around the robot.</p>
-<p><strong>Recommended range:</strong> 1.0 - 3.0. See <a href="../tuning-guide/">Tuning Guide - robot deviates or crawls in open space</a>.</p>
+<p><strong>Recommended range:</strong> 1.0 - 3.0. The radius in open space is limited by the <code>inflation_radius</code> of the costmap, so raise this value (or <code>inflation_radius</code>) if the robot stays below <code>max_vel_lin</code> there. See <a href="../tuning-guide/#robot-is-slow-in-open-space">Tuning Guide - robot is slow in open space</a>.</p>
 </details>
 <details class="note">
 <summary><code>rotation_threshold_multiplier</code> - default <code>1.0</code> - <code>getTwistDifferentialDrive()</code></summary>
@@ -1828,17 +1807,25 @@
 </details>
 <p><a id="costmap_weight"></a></p>
 <details class="note">
-<summary><code>costmap_weight</code> - default <code>10.0</code> - <code>calcObstacleKinematicDistance()</code></summary>
-<p><strong>Math meaning:</strong> <span class="arithmatex">\(\gamma\)</span>, the assumed exponential decay rate used to invert costmap cost back into a metric distance - see <a href="../algorithm/bubbles/#where-the-radius-comes-from">Bubbles &amp; the Bubble Chain</a> and <a href="../mathematics/#bubble-expansion">Mathematical Explanation - Bubble expansion</a>.</p>
-<p><strong>Practical effect:</strong> this is the parameter most likely to be silently "wrong" without any obvious symptom, because it needs to match your <strong>inflation layer's <code>cost_scaling_factor</code></strong>, a completely separate parameter living in your costmap configuration, not this plugin's. If they don't match, bubble radii are still qualitatively sensible (small near obstacles, large in the open) but not numerically accurate distances - which subtly biases both the external-force gradient and the adaptive step size.</p>
-<p><strong>Recommended range:</strong> set equal to your local costmap's inflation layer <code>cost_scaling_factor</code>, not tuned independently.</p>
-<p><strong>Common mistake:</strong> tuning this in isolation to "fix" band behavior near obstacles, when the actual fix is to check it against the inflation layer's <code>cost_scaling_factor</code> first.</p>
+<summary><code>costmap_weight</code> - default <code>10.0</code> - <code>updateInflationParameters()</code></summary>
+<p><strong>Math meaning:</strong> a fallback for <span class="arithmatex">\(\gamma\)</span>, the exponential decay rate used to invert costmap cost back into a metric distance - see <a href="../algorithm/bubbles/#where-the-radius-comes-from">Bubbles &amp; the Bubble Chain</a> and <a href="../mathematics/#bubble-expansion">Mathematical Explanation - Bubble expansion</a>.</p>
+<p><strong>Practical effect:</strong> none if the local costmap has an inflation layer, which is the normal case: <span class="arithmatex">\(\gamma\)</span> is then the layer's own <code>cost_scaling_factor</code>, read before each plan and command, so it also follows changes at runtime. A warning is printed once if <code>costmap_weight</code> has a different value and is ignored. It is only used for a costmap without an inflation layer.</p>
+<p><strong>Recommended range:</strong> leave it at the default, unless something other than the inflation layer writes graded costs into your local costmap. Then set it to the decay rate of those costs.</p>
+<p><strong>Common mistake:</strong> tuning this to "fix" band behavior near obstacles. Tune <code>cost_scaling_factor</code> and <code>inflation_radius</code> of the inflation layer instead.</p>
+</details>
+<p><a id="allow_unknown"></a></p>
+<details class="note">
+<summary><code>allow_unknown</code> - default <code>false</code> - <code>setParameters()</code> (<code>unknown_is_blocked_</code>)</summary>
+<p><strong>Math meaning:</strong> the bubble radius in a cell without information (<code>NO_INFORMATION</code>): <span class="arithmatex">\(r = 0\)</span>, like an obstacle, with <code>false</code>; the free-space radius with <code>true</code>.</p>
+<p><strong>Practical effect:</strong> by default, a plan through unknown space inside the local costmap is refused, and no command moves the footprint into unknown space. The space outside of the local costmap may be part of the plan in both cases, because the global plan normally leaves the window, but by default no command moves the robot into it. Without effect if the costmap does not track unknown space (<code>track_unknown_space</code>).</p>
+<p><strong>Recommended range:</strong> <code>false</code>. Use <code>true</code> only if unknown cells are known to be harmless in your setup, for example blind spots of the sensors close to the robot.</p>
+<p><strong>Common mistake:</strong> enabling <code>track_unknown_space</code> in a costmap which never clears the cells under or next to the robot, and then wondering why every plan is refused.</p>
 </details>
 <p><a id="max_acceleration"></a></p>
 <details class="note">
 <summary><code>max_acceleration</code> - default <code>0.5</code> m/s² - <code>getBubbleTargetVel()</code></summary>
 <p><strong>Math meaning:</strong> <span class="arithmatex">\(a_{\max}\)</span> in the <a href="../mathematics/#braking-distance-speed-limit">braking-distance speed limit</a> <span class="arithmatex">\(v_{\max} = \sqrt{2 r a_{\max}}\)</span>.</p>
-<p><strong>Practical effect:</strong> this is a <em>different</em> acceleration bound from <code>max_translational_acceleration</code> - it's specifically the deceleration assumption used to compute how fast the robot is allowed to go given the free space (bubble radius) ahead of it, used by <strong>both</strong> control modes (unlike <code>max_translational_acceleration</code>, which is holonomic-only).</p>
+<p><strong>Practical effect:</strong> this is a <em>different</em> acceleration bound from <code>max_translational_acceleration</code> - it's specifically the deceleration assumption used to compute how fast the robot is allowed to go given the free space (bubble radius) ahead of it, used by <strong>both</strong> control modes (<code>max_translational_acceleration</code> limits the acceleration in holonomic mode only).</p>
 <p><strong>Recommended range:</strong> set to your robot's real, honest maximum deceleration capability - overestimating this is a direct way to make the robot approach narrow bubbles too fast to actually stop in time.</p>
 </details>
 <h2 id="visualization">Visualization<a class="headerlink" href="#visualization" title="Permanent link">&para;</a></h2>
@@ -1848,8 +1835,6 @@
 <p><strong>Practical effect:</strong> purely cosmetic - doesn't affect planning or control at all. Too short and markers can visibly flicker between publish cycles at low <code>ctrl_rate</code>; too long and stale bubble positions can linger on screen after the band has already moved on.</p>
 <p><strong>Recommended range:</strong> 1.5-2x your actual publish period (i.e. roughly <code>1.5/ctrl_rate</code> to <code>2/ctrl_rate</code> seconds) is enough to avoid flicker without excessive staleness.</p>
 </details>
-<h2 id="two-parameters-youll-find-in-the-header-but-not-above">Two parameters you'll find in the header but not above<a class="headerlink" href="#two-parameters-youll-find-in-the-header-but-not-above" title="Permanent link">&para;</a></h2>
-<p><code>footprint_spec_</code> (a private member of <code>EBandPlanner</code>, not a ROS parameter) is populated once from the costmap's footprint but never read again anywhere in the class - every actual shape computation goes through <code>getCircumscribedRadius()</code> instead. It's dead data, not a tunable, and not something you can set via <code>ros2 param set</code>. See <a href="../implementation/eband-planner/#known-dead-code">Implementation Walkthrough - Known dead code</a> if you're curious why it's still there.</p>
 <p>Next: <a href="../tuning-guide/">Tuning Guide</a> - the same parameters above, but organized by <em>symptom</em> instead of by struct field.</p>
 
 

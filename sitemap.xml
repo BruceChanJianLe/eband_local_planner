@@ -2,110 +2,110 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/code-references/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/failure-cases/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/introduction/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/mathematics/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/motivation/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/parameters/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/ros-integration/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/tuning-guide/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/algorithm/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/algorithm/bubbles/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/algorithm/forces/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/algorithm/optimization-loop/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/implementation/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/implementation/eband-planner/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/implementation/ros-wrapper/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/implementation/trajectory-controller/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/implementation/visualization/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/playground/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/playground/bubble-radius/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/playground/elastic-constant/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/playground/full-simulator/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/playground/goal-near-obstacle/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/playground/internal-force/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/playground/narrow-corridor/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/playground/obstacle-repulsion/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
     <url>
          <loc>https://brucechanjianle.github.io/eband_local_planner/playground/optimization-animation/</loc>
-         <lastmod>2026-08-04</lastmod>
+         <lastmod>2026-12-29</lastmod>
     </url>
 </urlset>
