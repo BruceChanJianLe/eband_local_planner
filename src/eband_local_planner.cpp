@@ -548,8 +548,10 @@ namespace eband_local_planner{
     geometry_msgs::msg::Pose2D pose2D;
     PoseToPose2D(robot_pose, pose2D);
 
-    // the command leads to the next bubble or - if the robot turns in place - to a heading, beyond it the robot follows the band
-    double target_time = std::numeric_limits<double>::infinity();
+    // the command leads to the next bubble and to a heading, beyond them the robot follows the band
+    const bool translates = vel_trans >= 1e-6;
+    double trans_time = translates ? std::numeric_limits<double>::infinity() : 0.0;
+    double rot_time = vel_rot > 0.0 ? std::numeric_limits<double>::infinity() : 0.0;
     if(elastic_band_.size() > 1)
     {
       geometry_msgs::msg::Pose2D next, last;
@@ -558,32 +560,40 @@ namespace eband_local_planner{
       const double diff_x = next.x - pose2D.x;
       const double diff_y = next.y - pose2D.y;
 
-      if(vel_trans >= 1e-6)
-        target_time = std::hypot(diff_x, diff_y) / vel_trans;
-      else
+      if(translates)
+        trans_time = std::hypot(diff_x, diff_y) / vel_trans;
+
+      if(differential_drive_ && translates)
+        rot_time = trans_time;
+      else if(vel_rot > 0.0)
       {
         double target_theta = atan2(diff_y, diff_x);
-        if(!differential_drive_)
-          target_theta = next.theta;
-        else if(in_final_goal_turn)
+        if(differential_drive_ && in_final_goal_turn)
           target_theta = last.theta;
+        else if(!differential_drive_ && std::hypot(last.x - pose2D.x, last.y - pose2D.y) <= rotation_correction_threshold_)
+          target_theta = next.theta;
         const double diff_theta = target_theta - pose2D.theta;
-        target_time = angles::normalize_angle_positive(command.angular.z > 0.0 ? diff_theta : -diff_theta) / vel_rot;
+        rot_time = angles::normalize_angle_positive(command.angular.z > 0.0 ? diff_theta : -diff_theta) / vel_rot;
       }
     }
-    const double horizon = std::max(control_period_, std::min(control_period_ + braking_time, target_time));
+    trans_time = std::max(control_period_, std::min(control_period_ + braking_time, trans_time));
+    rot_time = std::max(control_period_, std::min(control_period_ + braking_time, rot_time));
+    const double horizon = std::max(trans_time, rot_time);
 
     // no part of the robot moves further than one cell per step
     const double vel_max = vel_trans + vel_rot * getCircumscribedRadius(*costmap_ros_);
     const int steps = std::max(1, (int) std::ceil(horizon * vel_max / costmap_->getResolution()));
     const double dt = horizon / steps;
 
-    for(int i = 1; i <= steps; i++)
+    for(int i = 0; i < steps; i++)
     {
-      const double theta = pose2D.theta + 0.5 * dt * command.angular.z;
-      pose2D.x += dt * (command.linear.x * cos(theta) - command.linear.y * sin(theta));
-      pose2D.y += dt * (command.linear.x * sin(theta) + command.linear.y * cos(theta));
-      pose2D.theta += dt * command.angular.z;
+      const double dt_trans = std::max(0.0, std::min(dt, trans_time - i * dt));
+      const double dt_rot = std::max(0.0, std::min(dt, rot_time - i * dt));
+
+      const double theta = pose2D.theta + 0.5 * dt_rot * command.angular.z;
+      pose2D.x += dt_trans * (command.linear.x * cos(theta) - command.linear.y * sin(theta));
+      pose2D.y += dt_trans * (command.linear.x * sin(theta) + command.linear.y * cos(theta));
+      pose2D.theta += dt_rot * command.angular.z;
 
       if(isPoseInCollision(pose2D.x, pose2D.y, pose2D.theta, true))
         return false;

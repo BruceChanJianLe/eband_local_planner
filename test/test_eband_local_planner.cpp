@@ -552,12 +552,13 @@ TEST_F(EBandTest, commandIsCheckedWithTheFootprintOnTheWay)
   EXPECT_TRUE(band_planner.isCommandCollisionFree(pose, command, false));
 }
 
-// the long robot turns in place, either to the yaw of the goal or towards the next bubble
-class EBandTurnTest : public EBandTest, public ::testing::WithParamInterface<bool>
+class EBandPostTest : public EBandTest
 {
 protected:
-  // is a turn from one yaw to another one accepted next to a post, which the robot touches at a yaw between 1.0 and 1.2?
-  bool turnIsFree(double yaw, double target_yaw, double velocity)
+  // is a command accepted next to a post, which the long robot at (3, 3) touches at a yaw between 1.0 and 1.2?
+  bool commandIsFree(
+    const std::vector<Pose> & plan, const geometry_msgs::msg::Twist & command,
+    bool differential_drive, bool in_final_goal_turn)
   {
     World world;
     world.footprint = LONG_FOOTPRINT;
@@ -566,18 +567,29 @@ protected:
     inflate();
     EBandPlanner band_planner;
     band_planner.initialize(node_, costmap_ros_);
-    band_planner.setParameters(EBandConfig{});
+    EBandConfig config;
+    config.differential_drive = differential_drive;
+    band_planner.setParameters(config);
+    EXPECT_TRUE(band_planner.setPlan(toPath(plan).poses));
+    const bool free = band_planner.isCommandCollisionFree(
+      toMsg(plan.front()).pose, command, in_final_goal_turn);
+    TearDown();
+    return free;
+  }
+};
 
+// the robot turns in place, either to the yaw of the goal or towards the next bubble
+class EBandTurnTest : public EBandPostTest, public ::testing::WithParamInterface<bool>
+{
+protected:
+  bool turnIsFree(double yaw, double target_yaw, double velocity)
+  {
     const Pose robot{3.0, 3.0, yaw};
     const Pose target = GetParam() ? Pose{3.0, 3.0, target_yaw} :
       Pose{3.0 + 0.2 * cos(target_yaw), 3.0 + 0.2 * sin(target_yaw), 0.0};
-    EXPECT_TRUE(band_planner.setPlan(toPath({robot, target}).poses));
     geometry_msgs::msg::Twist command;
     command.angular.z = velocity;
-    const bool free =
-      band_planner.isCommandCollisionFree(toMsg(robot).pose, command, GetParam());
-    TearDown();
-    return free;
+    return commandIsFree({robot, target}, command, true, GetParam());
   }
 };
 
@@ -597,6 +609,29 @@ TEST_P(EBandTurnTest, postInsideTheTurnBlocksIt)
   EXPECT_FALSE(turnIsFree(0.8, 1.3, 1.0));
   // the target heading does not limit the check of the coming control period
   EXPECT_FALSE(turnIsFree(0.95, 1.0, 3.0));
+}
+
+TEST_F(EBandPostTest, holonomicTurnWithSmallTranslationIsChecked)
+{
+  // 1 cm away from the goal
+  const Pose robot{3.0, 3.0, 0.8};
+  Pose goal{3.0 + 0.01 * cos(0.8), 3.0 + 0.01 * sin(0.8), 1.3};
+  geometry_msgs::msg::Twist command;
+  command.linear.x = 0.1;
+  command.angular.z = 1.0;
+  EXPECT_FALSE(commandIsFree({robot, goal}, command, false, false));
+  goal.yaw = 1.0;
+  EXPECT_TRUE(commandIsFree({robot, goal}, command, false, false));
+}
+
+TEST_F(EBandPostTest, holonomicTurnFarFromTheGoalIsChecked)
+{
+  // the robot turns into the direction of travel, although the plan has another heading
+  const Pose robot{3.0, 3.0, 0.8};
+  const Pose goal{3.0 + 0.8 * cos(2.4), 3.0 + 0.8 * sin(2.4), 0.8};
+  geometry_msgs::msg::Twist command;
+  command.angular.z = 1.0;
+  EXPECT_FALSE(commandIsFree({robot, goal}, command, false, false));
 }
 
 TEST_F(EBandTest, footprintPartlyOutsideOfTheCostmapIsChecked)
