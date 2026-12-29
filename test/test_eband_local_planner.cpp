@@ -539,17 +539,64 @@ TEST_F(EBandTest, commandIsCheckedWithTheFootprintOnTheWay)
   const auto pose = toMsg({2.0, 3.0, 0.0}).pose;
 
   geometry_msgs::msg::Twist command;
-  EXPECT_TRUE(band_planner.isCommandCollisionFree(pose, command));
+  EXPECT_TRUE(band_planner.isCommandCollisionFree(pose, command, false));
   command.angular.z = 1.0;
-  EXPECT_FALSE(band_planner.isCommandCollisionFree(pose, command));
+  EXPECT_FALSE(band_planner.isCommandCollisionFree(pose, command, false));
   command.angular.z = -1.0;
-  EXPECT_TRUE(band_planner.isCommandCollisionFree(pose, command));
+  EXPECT_TRUE(band_planner.isCommandCollisionFree(pose, command, false));
 
   command.angular.z = 0.0;
   command.linear.y = 1.5;
-  EXPECT_FALSE(band_planner.isCommandCollisionFree(pose, command));
+  EXPECT_FALSE(band_planner.isCommandCollisionFree(pose, command, false));
   command.linear.y = -1.5;
-  EXPECT_TRUE(band_planner.isCommandCollisionFree(pose, command));
+  EXPECT_TRUE(band_planner.isCommandCollisionFree(pose, command, false));
+}
+
+// the long robot turns in place, either to the yaw of the goal or towards the next bubble
+class EBandTurnTest : public EBandTest, public ::testing::WithParamInterface<bool>
+{
+protected:
+  // is a turn from one yaw to another one accepted next to a post, which the robot touches at a yaw between 1.0 and 1.2?
+  bool turnIsFree(double yaw, double target_yaw, double velocity)
+  {
+    World world;
+    world.footprint = LONG_FOOTPRINT;
+    createCostmap(world);
+    fill(3.01, 3.51, 3.04, 3.54, nav2_costmap_2d::LETHAL_OBSTACLE);
+    inflate();
+    EBandPlanner band_planner;
+    band_planner.initialize(node_, costmap_ros_);
+    band_planner.setParameters(EBandConfig{});
+
+    const Pose robot{3.0, 3.0, yaw};
+    const Pose target = GetParam() ? Pose{3.0, 3.0, target_yaw} :
+      Pose{3.0 + 0.2 * cos(target_yaw), 3.0 + 0.2 * sin(target_yaw), 0.0};
+    EXPECT_TRUE(band_planner.setPlan(toPath({robot, target}).poses));
+    geometry_msgs::msg::Twist command;
+    command.angular.z = velocity;
+    const bool free =
+      band_planner.isCommandCollisionFree(toMsg(robot).pose, command, GetParam());
+    TearDown();
+    return free;
+  }
+};
+
+INSTANTIATE_TEST_SUITE_P(
+  Turn, EBandTurnTest, ::testing::Bool(),
+  [](const ::testing::TestParamInfo<bool> & info) {
+    return info.param ? "ToGoalYaw" : "ToNextBubble";
+  });
+
+TEST_P(EBandTurnTest, postPastTheTargetHeadingDoesNotBlockTheTurn)
+{
+  EXPECT_TRUE(turnIsFree(0.8, 1.0, 1.0));
+}
+
+TEST_P(EBandTurnTest, postInsideTheTurnBlocksIt)
+{
+  EXPECT_FALSE(turnIsFree(0.8, 1.3, 1.0));
+  // the target heading does not limit the check of the coming control period
+  EXPECT_FALSE(turnIsFree(0.95, 1.0, 3.0));
 }
 
 TEST_F(EBandTest, footprintPartlyOutsideOfTheCostmapIsChecked)
@@ -569,9 +616,9 @@ TEST_F(EBandTest, footprintPartlyOutsideOfTheCostmapIsChecked)
     const auto pose = toMsg({x, 3.0, 0.0}).pose;
     geometry_msgs::msg::Twist command;
     command.linear.y = 1.5;
-    EXPECT_FALSE(band_planner.isCommandCollisionFree(pose, command)) << "at " << x;
+    EXPECT_FALSE(band_planner.isCommandCollisionFree(pose, command, false)) << "at " << x;
     command.linear.y = -1.5;
-    EXPECT_TRUE(band_planner.isCommandCollisionFree(pose, command)) << "at " << x;
+    EXPECT_TRUE(band_planner.isCommandCollisionFree(pose, command, false)) << "at " << x;
   }
 }
 

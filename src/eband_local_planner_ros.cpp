@@ -677,7 +677,8 @@ namespace eband_local_planner{
 
     // never send a command which moves the robot into an obstacle - it does not follow the band exactly
     costmap_lock.lock();
-    const bool collision_free = eband_->isCommandCollisionFree(global_pose.pose, cmd_twist);
+    const bool collision_free = eband_->isCommandCollisionFree(global_pose.pose, cmd_twist,
+      eband_trj_ctrl_->isInFinalGoalTurn());
     costmap_lock.unlock();
     if(!collision_free)
     {

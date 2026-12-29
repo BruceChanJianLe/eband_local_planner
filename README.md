@@ -17,7 +17,8 @@ The reason: the free distance around the robot is now limited to what the
 costmap proves, which is the `inflation_radius` minus the inscribed radius of
 the robot, and the controller derives its speed from this distance. To raise the
 speed again, increase `inflation_radius` (of the costmap's inflation layer) or
-`bubble_velocity_multiplier`.
+`bubble_velocity_multiplier` (differential mode only). In holonomic mode, only
+`inflation_radius` helps.
 
 Usage
 -----
@@ -46,10 +47,13 @@ speed-limit costmap filters) are honored by scaling `max_vel_lin`/`max_vel_th`.
 Obstacles are checked with the full footprint of the costmap, along the elastic
 band and for each velocity command before it is sent. The command is simulated
 for one control period plus the braking distance, which is calculated from
-`max_translational_acceleration` and `max_rotational_acceleration`. If the robot
-would collide, the controller throws a `nav2_core::PlannerException`, so nav2
-stops the robot. A robot which is configured with `robot_radius` is checked with
-the inflated cost at its center.
+`max_translational_acceleration` and `max_rotational_acceleration`, but beyond
+the control period not further than the next bubble or, for a turn in place, the
+target heading. A base which cannot brake its turn in time can overshoot the
+target heading, and this overshoot is not checked. If the robot would collide,
+the controller throws a `nav2_core::PlannerException`, so nav2 stops the robot.
+A robot which is configured with `robot_radius` is checked with the inflated
+cost at its center.
 
 Published topics (relative to the controller server):
 
@@ -77,7 +81,7 @@ Parameters
 | `max_rotational_acceleration` | 1.5 | rotational acceleration bound (holonomic mode), and deceleration assumed when a command is checked for collisions (both modes) |
 | `rotation_correction_threshold` | 0.5 | distance to goal above which heading correction is applied |
 | `differential_drive` | true | use the differential-drive control mode |
-| `bubble_velocity_multiplier` | 2.0 | scales the velocity allowed by the bubble expansion. Raise it if a small `inflation_radius` keeps the robot below `max_vel_lin` in open space |
+| `bubble_velocity_multiplier` | 2.0 | differential mode only: scales the velocity allowed by the bubble expansion. Raise it if a small `inflation_radius` keeps the robot below `max_vel_lin` in open space. In holonomic mode, raise `inflation_radius` instead |
 | `rotation_threshold_multiplier` | 1.0 | scales the in-place-rotation trigger threshold |
 | `disallow_hysteresis` | false | disable goal-tolerance hysteresis |
 | `eband_min_relative_overlap` | 0.7 | minimum relative bubble overlap to treat bubbles as connected |
