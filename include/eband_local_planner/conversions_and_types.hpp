@@ -109,6 +109,7 @@ namespace eband_local_planner{
     double eband_equilibrium_relative_overshoot{0.75};
     double eband_significant_force_lower_bound{0.15};
     double costmap_weight{10.0};
+    bool allow_unknown{false};
 
     // visualization
     double marker_lifetime{0.5};

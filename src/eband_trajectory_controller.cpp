@@ -144,6 +144,11 @@ namespace eband_local_planner{
     return true;
   }
 
+  void EBandTrajectoryCtrl::resetVelocity()
+  {
+    last_vel_ = geometry_msgs::msg::Twist();
+  }
+
   // Return the angular difference between the direction we're pointing
   // and the direction we want to move in
   double angularDiff (const geometry_msgs::msg::Twist& heading,
