@@ -101,6 +101,13 @@ namespace eband_local_planner{
       void setParameters(const EBandConfig& config);
 
       /**
+       * @brief Reads the cost_scaling_factor of the costmap's inflation layer, which is needed to convert costs to distances.
+       * Follows changes at runtime when called regularly. Must not be called while the costmap is locked, as it accesses
+       * the parameters of the costmap node.
+       */
+      void updateCostScalingFactor();
+
+      /**
        * @brief passes a reference to the eband visualization object which can be used to visualize the band optimization
        * @param pointer to visualization object
        */
@@ -165,7 +172,8 @@ namespace eband_local_planner{
       int max_recursion_depth_approx_equi_; ///@brief maximum depth for recursive approximation to constrain computational burden
       double equilibrium_relative_overshoot_; ///@brief percentage of old force for which a new force is considered significant when higher as this value
       double significant_force_; ///@brief lower bound for absolute value of force below which it is treated as insignificant (no recursive approximation)
-      double costmap_weight_; // the costmap weight or scaling factor
+      double costmap_weight_; ///<@brief scaling factor which is used if the costmap has no inflation layer
+      double cost_scaling_factor_; ///<@brief scaling factor in use to convert costs to distances
 
       // pointer to locally created objects (delete - except for smart-ptrs:)
       std::shared_ptr<EBandVisualization> eband_visual_; // pointer to visualization object
