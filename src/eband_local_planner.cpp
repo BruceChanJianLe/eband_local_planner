@@ -528,7 +528,8 @@ namespace eband_local_planner{
   }
 
 
-  bool EBandPlanner::isCommandCollisionFree(const geometry_msgs::msg::Pose& robot_pose, const geometry_msgs::msg::Twist& command)
+  bool EBandPlanner::isCommandCollisionFree(const geometry_msgs::msg::Pose& robot_pose, const geometry_msgs::msg::Twist& command,
+      bool in_final_goal_turn)
   {
     const double vel_trans = std::hypot(command.linear.x, command.linear.y);
     const double vel_rot = std::fabs(command.angular.z);
@@ -543,16 +544,34 @@ namespace eband_local_planner{
       braking_time = std::max(braking_time, 0.5 * vel_trans / acc_max_trans_);
     if(acc_max_rot_ > 0.0)
       braking_time = std::max(braking_time, 0.5 * vel_rot / acc_max_rot_);
-    const double horizon = control_period_ + braking_time;
 
     geometry_msgs::msg::Pose2D pose2D;
     PoseToPose2D(robot_pose, pose2D);
 
-    // the command leads to the next bubble, beyond it the robot follows the band
-    double target_distance = 0.0;
+    // the command leads to the next bubble or - if the robot turns in place - to a heading, beyond it the robot follows the band
+    double target_time = std::numeric_limits<double>::infinity();
     if(elastic_band_.size() > 1)
-      target_distance = std::hypot(elastic_band_.at(1).center.pose.position.x - pose2D.x,
-          elastic_band_.at(1).center.pose.position.y - pose2D.y);
+    {
+      geometry_msgs::msg::Pose2D next, last;
+      PoseToPose2D(elastic_band_.at(1).center.pose, next);
+      PoseToPose2D(elastic_band_.back().center.pose, last);
+      const double diff_x = next.x - pose2D.x;
+      const double diff_y = next.y - pose2D.y;
+
+      if(vel_trans >= 1e-6)
+        target_time = std::hypot(diff_x, diff_y) / vel_trans;
+      else
+      {
+        double target_theta = atan2(diff_y, diff_x);
+        if(!differential_drive_)
+          target_theta = next.theta;
+        else if(in_final_goal_turn)
+          target_theta = last.theta;
+        const double diff_theta = target_theta - pose2D.theta;
+        target_time = angles::normalize_angle_positive(command.angular.z > 0.0 ? diff_theta : -diff_theta) / vel_rot;
+      }
+    }
+    const double horizon = std::max(control_period_, std::min(control_period_ + braking_time, target_time));
 
     // no part of the robot moves further than one cell per step
     const double vel_max = vel_trans + vel_rot * getCircumscribedRadius(*costmap_ros_);
@@ -561,9 +580,6 @@ namespace eband_local_planner{
 
     for(int i = 1; i <= steps; i++)
     {
-      if(i * dt > control_period_ && i * dt * vel_trans > target_distance && vel_trans >= 1e-6)
-        break;
-
       const double theta = pose2D.theta + 0.5 * dt * command.angular.z;
       pose2D.x += dt * (command.linear.x * cos(theta) - command.linear.y * sin(theta));
       pose2D.y += dt * (command.linear.x * sin(theta) + command.linear.y * cos(theta));
