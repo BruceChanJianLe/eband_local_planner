@@ -12,7 +12,7 @@ A direct index from concept to implementation. If you already know *what* you're
 | Gap-closing / redundancy removal | `refineBand()`, `removeAndFill()` | `724-763`, `766-926` | [Bubbles](algorithm/bubbles.md#filling-gaps) |
 | Recursive gap bisection | `fillGap()` | `929-1070` | [Bubbles](algorithm/bubbles.md#filling-gaps) |
 | Bubble connectivity test | `checkOverlap()` | `1930-1955` | [Bubbles](algorithm/bubbles.md#what-makes-two-bubbles-connected), [Mathematics](mathematics.md#bubble-connectivity-overlap) |
-| Midpoint interpolation for gap-filling | `interpolateBubbles()` | `1903-1924` | [`EBandPlanner`](implementation/eband-planner.md#refinement-refineband-removeandfill-fillgap) |
+| Midpoint interpolation for gap-filling | `interpolateBubbles()` | `1886-1927` | [`EBandPlanner`](implementation/eband-planner.md#refinement-refineband-removeandfill-fillgap) |
 | Straight-line distance between bubbles | `calcBubbleDistance()` | `1958-1990` | [Bubbles](algorithm/bubbles.md#what-makes-two-bubbles-connected) |
 | Bubble-to-bubble difference vector | `calcBubbleDifference()` | `1993-2028` | [Mathematics](mathematics.md#internal-force) |
 | Internal (tension) force | `calcInternalForces()` | `1612-1687` | [Forces](algorithm/forces.md#internal-force-straighten-out), [Mathematics](mathematics.md#internal-force) |
@@ -43,9 +43,9 @@ A direct index from concept to implementation. If you already know *what* you're
 | Concept | Function | Location | Explained on |
 |---|---|---|---|
 | Plugin lifecycle | `configure()`/`activate()`/`deactivate()`/`cleanup()` | `50-99`, `243-267` | [ROS Wrapper](implementation/ros-wrapper.md#lifecycle) |
-| Installing a new global plan | `setPlan()` | `285-392` | [ROS Wrapper](implementation/ros-wrapper.md#setplan-installing-a-new-global-plan) |
-| Per-cycle control | `computeVelocityCommands()` | `395-565` | [ROS Wrapper](implementation/ros-wrapper.md#computevelocitycommands-the-per-cycle-call) |
-| nav2 speed-limit zones | `setSpeedLimit()` | `568-590` | [ROS Wrapper](implementation/ros-wrapper.md#setspeedlimit-honoring-speed-limited-zones) |
+| Installing a new global plan | `setPlan()` | `285-384` | [ROS Wrapper](implementation/ros-wrapper.md#setplan-installing-a-new-global-plan) |
+| Per-cycle control | `computeVelocityCommands()` | `387-557` | [ROS Wrapper](implementation/ros-wrapper.md#computevelocitycommands-the-per-cycle-call) |
+| nav2 speed-limit zones | `setSpeedLimit()` | `560-582` | [ROS Wrapper](implementation/ros-wrapper.md#setspeedlimit-honoring-speed-limited-zones) |
 | Live parameter updates | `dynamicParametersCallback()` | `179-240` | [Parameter Reference](parameters.md) |
 | Parameter loading | `loadParameters()` | `102-159` | [Parameter Reference](parameters.md) |
 | Moving-window plan transform | `transformGlobalPlan()` (`conversions_and_types.cpp`) | `95-204` | [ROS Wrapper](implementation/ros-wrapper.md#the-moving-window-plan-transform) |

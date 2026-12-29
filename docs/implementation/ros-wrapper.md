@@ -1,6 +1,6 @@
 # `EBandPlannerROS`
 
-Source: `include/eband_local_planner/eband_local_planner_ros.hpp`, `src/eband_local_planner_ros.cpp` (596 lines).
+Source: `include/eband_local_planner/eband_local_planner_ros.hpp`, `src/eband_local_planner_ros.cpp` (588 lines).
 
 This is the `nav2_core::Controller` implementation - the only class nav2's controller server actually knows about. It owns one `EBandPlanner`, one `EBandTrajectoryCtrl`, and one `EBandVisualization`, and its job is entirely plumbing: lifecycle, parameters, transforms, costmap locking, and publishing. All of the actual algorithm lives in the two classes it calls into ([`EBandPlanner`](eband-planner.md), [`EBandTrajectoryCtrl`](trajectory-controller.md)).
 
@@ -47,7 +47,7 @@ Already diagrammed at a high level in [Implementation Walkthrough - Overview](in
 
 ## `setSpeedLimit` - honoring speed-limited zones
 
-`setSpeedLimit()` (`568-590`) implements nav2's speed-limiting interface (e.g. for speed-restricted costmap filter zones). It keeps a "pristine" copy of the configured maxima (`base_max_vel_lin_`/`base_max_vel_th_`, re-synced whenever those parameters are changed live) so that repeated speed-limit requests are always relative to the *configured* ceiling, not to whatever the previous limit happened to leave behind:
+`setSpeedLimit()` (`560-582`) implements nav2's speed-limiting interface (e.g. for speed-restricted costmap filter zones). It keeps a "pristine" copy of the configured maxima (`base_max_vel_lin_`/`base_max_vel_th_`, re-synced whenever those parameters are changed live) so that repeated speed-limit requests are always relative to the *configured* ceiling, not to whatever the previous limit happened to leave behind:
 
 - `NO_SPEED_LIMIT` → restore both maxima to their pristine values.
 - Percentage-based → scale both linear and angular maxima by the same percentage.

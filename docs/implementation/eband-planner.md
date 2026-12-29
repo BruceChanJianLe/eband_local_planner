@@ -1,6 +1,6 @@
 # `EBandPlanner`
 
-Source: `include/eband_local_planner/eband_local_planner.hpp`, `src/eband_local_planner.cpp` (1924 lines - the bulk of the algorithm lives here).
+Source: `include/eband_local_planner/eband_local_planner.hpp`, `src/eband_local_planner.cpp` (2182 lines - the bulk of the algorithm lives here).
 
 This class owns exactly one thing: the current band (`std::vector<Bubble> elastic_band_`) and the logic to build, verify, and optimize it. It never publishes anything or talks to `tf`/lifecycle machinery directly - that's [`EBandPlannerROS`](ros-wrapper.md)'s job.
 
@@ -29,7 +29,7 @@ This class owns exactly one thing: the current band (`std::vector<Bubble> elasti
 - Otherwise it splits at the midpoint and recurses on both halves; after both halves succeed, it re-checks whether the bubbles just inside the split point can also be merged away.
 - If two adjacent bubbles neither overlap nor have anything between them, that's a genuine gap, handled by `fillGap()` (`929-1070`) - see [Bubbles & the Bubble Chain - Filling gaps](../algorithm/bubbles.md#filling-gaps) for the recursive-bisection description. `fillGap()` failing (an obstacle sits at an interpolated midpoint) is what makes the whole band "broken" - see [Common Failure Cases](../failure-cases.md#band-snapping-band-breaking).
 
-`interpolateBubbles()` (`1903-1924`) computes the actual midpoint used by `fillGap`: straight averaging for x/y/z, and the geodesic (`angles::normalize_angle`) midpoint for yaw. A code comment flags this as a simplification - a real spline or kinematically-aware interpolation was considered but never implemented, so gap-filling is always a straight-line guess, not a curve that respects the robot's turning radius.
+`interpolateBubbles()` (`1886-1927`) computes the actual midpoint used by `fillGap`: straight averaging for x/y/z, and the geodesic (`angles::normalize_angle`) midpoint for yaw. A code comment flags this as a simplification - a real spline or kinematically-aware interpolation was considered but never implemented, so gap-filling is always a straight-line guess, not a curve that respects the robot's turning radius.
 
 ## Forces - `getForcesAt` / `calcInternalForces` / `calcExternalForces` / `suppressTangentialForces`
 
