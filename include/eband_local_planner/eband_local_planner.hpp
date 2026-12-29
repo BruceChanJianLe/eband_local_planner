@@ -345,7 +345,10 @@ namespace eband_local_planner{
 
 
       /**
-       * @brief Calculates the distance between the center of a bubble and the closest obstacle [depends kinematics, shape, environment]
+       * @brief Calculates the distance between the inscribed circle of the robot and the closest obstacle from the cost at the
+       * center of a bubble.
+       * Does not consider the shape of the robot, which isBandInCollision() and isCommandCollisionFree() check. Limited in
+       * free space, see updateInflationParameters(). Zero in unknown space if that is blocked.
        * @param center of bubble as Pose
        * @param reference to distance variable
        * @return True if successfully calculated distance false otherwise
