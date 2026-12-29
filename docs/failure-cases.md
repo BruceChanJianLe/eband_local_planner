@@ -44,23 +44,45 @@ The [Tuning Guide](tuning-guide.md) is organized around *behavioral* symptoms yo
 
 ## Incorrect inflation layer configuration
 
-**Symptoms:** bubble radii look plausible in open space but subtly "wrong" near obstacles - either uncomfortably close-hugging or unnecessarily wide berths, without any of the force-gain parameters looking obviously mistuned.
+**Symptoms:** the robot is slower in open space than `max_vel_lin` allows, or it keeps little distance to obstacles, without any of the force-gain parameters looking obviously mistuned.
 
-**Cause:** `calcObstacleKinematicDistance()` recovers a metric distance from costmap cost by inverting the inflation layer's exponential decay formula, using this plugin's **own** `costmap_weight` as the assumed decay rate ([Bubbles & the Bubble Chain](algorithm/bubbles.md#where-the-radius-comes-from)). If `costmap_weight` doesn't match the inflation layer's actual `cost_scaling_factor`, the recovered "distance" is systematically off - smaller obstacles look farther away than they are (if `costmap_weight` is too high) or closer than they are (if too low).
+**Cause:** bubble radii are recovered from the costs of the inflation layer ([Bubbles & the Bubble Chain](algorithm/bubbles.md#where-the-radius-comes-from)), so they can only be as good as the inflation. A cell without inflation proves a free distance of `inflation_radius` minus the inscribed radius of the robot and no more. A small `inflation_radius` therefore means small bubbles, less repulsion from obstacles and a lower speed.
 
-**Diagnosis:** compare `eband_local_planner`'s `costmap_weight` parameter against the `cost_scaling_factor` configured on your local costmap's inflation layer. They're independent parameters in independent parts of your nav2 config - nothing enforces they match.
+**Diagnosis:** look at the bubbles in open space in RViz. If all of them have the same radius, `inflation_radius` minus the inscribed radius, this limit is active.
 
-**Solution:** set `costmap_weight` equal to your inflation layer's `cost_scaling_factor`. See [Parameter Reference - `costmap_weight`](parameters.md#costmap_weight).
+**Solution:** increase the `inflation_radius` of the local costmap. In differential mode, a higher [`bubble_velocity_multiplier`](parameters.md) also brings the speed back.
+
+!!! note "Fixed: `costmap_weight` had to match `cost_scaling_factor`"
+    The decay rate used to be a second setting, and with a wrong value all distances were wrong. It is now read from the inflation layer. [`costmap_weight`](parameters.md#costmap_weight) is only a fallback for a costmap without this layer.
+
+## Unknown space
+
+**Symptoms:** `setPlan` throws `nav2_core::InvalidPath`, or the robot stops with `nav2_core::NoValidControl`, although no obstacle is visible in the local costmap.
+
+**Cause:** with `track_unknown_space` enabled, cells without information count as blocked. They used to count as free, so the band was planned through space no sensor had seen.
+
+**Diagnosis:** show the local costmap in RViz and look for unknown cells on the path or under the footprint.
+
+**Solution:** make sure that the sensors clear the space around the robot. If unknown cells are harmless in your setup, set [`allow_unknown`](parameters.md#allow_unknown) to `true`.
+
+## Plan with a single pose
+
+A robot which is already at its goal can get a plan with only the goal pose. The band needs two poses, so this used to fail the whole navigation at the goal. The pose of the robot is now added in front, and the robot turns to the heading of the goal.
+
+A plan with only a goal *outside* of the local costmap window is still refused with `nav2_core::InvalidPath`.
 
 ## Bad footprint
 
-**Symptoms:** the robot either grazes obstacles it should have cleared, or refuses to enter spaces that are genuinely passable, in a way that doesn't correlate with any of the eband-specific parameters.
+**Symptoms:** the robot either grazes obstacles it should have cleared, or refuses to enter spaces that are genuinely passable (`nav2_core::NoValidControl`), in a way that doesn't correlate with any of the eband-specific parameters.
 
-**Cause:** `getCircumscribedRadius()` (`conversions_and_types.cpp:206-224`) computes the robot's circumscribed-circle radius from `costmap_ros_->getRobotFootprint()`, and that radius is used pervasively throughout the planner and controller to convert angular quantities into linear "pseudo-distances" (see [Implementation Walkthrough - `EBandPlanner`](implementation/eband-planner.md)). If your footprint in the nav2 config is wrong (too large, too small, or degenerate - a single point or empty polygon), every one of those conversions is wrong too.
+**Cause:** `getCircumscribedRadius()` (`conversions_and_types.cpp:206-224`) computes the robot's circumscribed-circle radius from `costmap_ros_->getRobotFootprint()`, and that radius is used pervasively throughout the planner and controller to convert angular quantities into linear "pseudo-distances" (see [Implementation Walkthrough - `EBandPlanner`](implementation/eband-planner.md)). The footprint itself is moved along the band and along each command before it is sent ([Footprint checks](implementation/eband-planner.md#footprint-checks)). If your footprint in the nav2 config is wrong (too large, too small, or degenerate - a single point or empty polygon), every one of those conversions and checks is wrong too.
 
 **Diagnosis:** check your nav2 `local_costmap` footprint (or `robot_radius`) configuration against the robot's actual physical dimensions. A degenerate/empty footprint is specifically guarded against in this port - `getCircumscribedRadius()` falls back to a hardcoded 0.3m with a one-time warning rather than dividing by zero - so if you see that warning in the logs, your footprint configuration is effectively missing or malformed.
 
 **Solution:** fix the footprint/`robot_radius` in your costmap configuration; this isn't something `eband_local_planner`'s own parameters can compensate for.
+
+!!! note "Fixed: corners of long robots"
+    Only the cost at the center of each bubble used to be checked, which covers the inscribed circle. A long robot could hit an obstacle with its front or its corners. A robot configured with `robot_radius` has no corners and is still checked at its center.
 
 ## TF problems
 

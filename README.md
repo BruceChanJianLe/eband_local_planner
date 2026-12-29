@@ -57,6 +57,9 @@ the controller throws a `nav2_core::NoValidControl`, so nav2 stops the robot.
 A robot which is configured with `robot_radius` is checked with the inflated
 cost at its center.
 
+A plan with only the goal is accepted if the goal is inside the local costmap,
+otherwise it is refused with a `nav2_core::InvalidPath`.
+
 Published topics (relative to the controller server):
 
 * `eband/global_plan` (`nav_msgs/Path`) - the refined elastic-band plan

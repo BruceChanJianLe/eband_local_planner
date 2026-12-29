@@ -69,7 +69,7 @@ This is deliberately *not* run to full mathematical convergence - it's a fixed, 
 
 Because this is a fixed number of passes rather than a solve-to-convergence loop, "convergence" here means something more modest than in a general optimizer: after 3 sweeps, has the band settled into a reasonably smooth, obstacle-clear shape? In practice, yes, for paths that aren't pathologically tight - because each bubble only needs to find a local balance with its immediate neighbors, and that balance is re-approximated (via a bisection search, not a single blind step) whenever a move overshoots.
 
-The band can also **fail outright** rather than converge poorly: if a bubble's own position turns out to be in collision, or if a gap between two bubbles can't be closed because there's a literal obstacle sitting between them, the whole optimization is aborted and the plugin reports a failed control cycle (`nav2_core::NoValidControl`) so nav2's recovery behaviors and the global planner get a chance to produce a better path. This is covered in depth, with the exact code paths, in [Common Failure Cases](../failure-cases.md).
+The band can also **fail outright** rather than converge poorly: if a bubble's own position turns out to be in collision, if a gap between two bubbles can't be closed because there's a literal obstacle sitting between them, or if the footprint of the robot collides somewhere along the band, the whole optimization is aborted and the plugin reports a failed control cycle (`nav2_core::NoValidControl`) so nav2's recovery behaviors and the global planner get a chance to produce a better path. This is covered in depth, with the exact code paths, in [Common Failure Cases](../failure-cases.md).
 
 ## Try it yourself
 

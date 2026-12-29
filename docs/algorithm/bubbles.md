@@ -16,7 +16,7 @@ That's it - a pose, and a radius. There's no velocity, no curvature, no timing i
 
 ## Where the radius comes from
 
-The expansion isn't a fixed robot-size constant - it's a **per-pose measurement of local free space**, recomputed from the costmap every time a bubble is created or moved. That happens in `calcObstacleKinematicDistance()` (`eband_local_planner.cpp:1777-1834`):
+The expansion isn't a fixed robot-size constant - it's a **per-pose measurement of local free space**, recomputed from the costmap every time a bubble is created or moved. That happens in `calcObstacleKinematicDistance()` (`eband_local_planner.cpp:2031-2092`):
 
 1. Convert the bubble's `(x, y)` into a costmap cell.
 2. Read that cell's cost.
@@ -28,10 +28,13 @@ That third step is the interesting one. Costmaps don't store "distance to neares
 cost = (max_cost - 1) * exp(-cost_scaling_factor * (distance - inscribed_radius))
 ```
 
-`calcObstacleKinematicDistance()` runs that formula **backwards**: given the cost the costmap already computed, it recovers the distance that must have produced it. The practical upshot (see [Mathematical Explanation](../mathematics.md#bubble-expansion) for the full derivation): the bubble's radius is approximately *"how far this point is from the nearest obstacle, capped at wherever the costmap's inflation region ends."* Two special cases short-circuit the log math entirely: a lethal or inscribed-obstacle cost immediately means `distance = 0` (bubble has no free space at all - this pose is in collision), and free space (`cost == 0`) is floored at a nominal cost of 1 to avoid an undefined `log(0)`.
+`calcObstacleKinematicDistance()` runs that formula **backwards**: given the cost the costmap already computed, it recovers the distance that must have produced it. The practical upshot (see [Mathematical Explanation](../mathematics.md#bubble-expansion) for the full derivation): the bubble's radius is approximately *"how far this point is from the nearest obstacle, capped at wherever the costmap's inflation region ends."* Two special cases short-circuit the log math entirely: a lethal or inscribed-obstacle cost, and by default also unknown space ([`allow_unknown`](../parameters.md#allow_unknown)), immediately means `distance = 0` (bubble has no free space at all - this pose is in collision), and free space (`cost == 0`) is floored at a nominal cost of 1 to avoid an undefined `log(0)`. The result is limited to `inflation_radius` minus the inscribed radius of the robot, the free distance which the costmap proves.
 
-!!! note "Known limitation: `costmap_weight` must match your inflation layer"
-    That inversion is only a *faithful* metric distance if the planner's own `costmap_weight` parameter matches the inflation layer's `cost_scaling_factor`. They're two independently-configured numbers. If you set them inconsistently, bubble radii will still shrink near obstacles and grow in open space (the qualitative behavior is preserved), but the actual numeric radius will be off from the real physical distance - see [Parameter Reference](../parameters.md#costmap_weight).
+!!! note "The decay rate comes from the inflation layer"
+    The inversion needs the `cost_scaling_factor` the costmap was inflated with. It is read from the inflation layer of the local costmap, together with `inflation_radius`. The parameter [`costmap_weight`](../parameters.md#costmap_weight) is only used for a costmap without an inflation layer.
+
+!!! note "A bubble says nothing about the corners of the robot"
+    The radius covers the inscribed circle of the robot only. The full footprint is checked separately, see [Footprint checks](../implementation/eband-planner.md#footprint-checks).
 
 ## Radius as "how far can I safely be nudged"
 
@@ -39,11 +42,11 @@ The reason the expansion matters so much (beyond just "how big to draw the circl
 
 ## From a path to a bubble chain
 
-`EBandPlanner::convertPlanToBand()` (`eband_local_planner.cpp:1839-1894`) is the entry point: it takes the raw `nav_msgs/Path`-style list of poses from the global planner, and for every pose computes a bubble (pose unchanged, expansion computed as above). If *any* pose in the input plan turns out to have zero expansion - i.e. the global plan itself passes through a cell the local costmap considers occupied - the whole conversion fails immediately. This is deliberate: the elastic band never tries to "fix" a plan that starts in collision; it reports failure so nav2 can try replanning instead ([Common Failure Cases](../failure-cases.md) covers this in more depth).
+`EBandPlanner::convertPlanToBand()` (`eband_local_planner.cpp:2097-2152`) is the entry point: it takes the raw `nav_msgs/Path`-style list of poses from the global planner, and for every pose computes a bubble (pose unchanged, expansion computed as above). If *any* pose in the input plan turns out to have zero expansion - i.e. the global plan itself passes through a cell the local costmap considers occupied - the whole conversion fails immediately. This is deliberate: the elastic band never tries to "fix" a plan that starts in collision; it reports failure so nav2 can try replanning instead ([Common Failure Cases](../failure-cases.md) covers this in more depth).
 
 ## What makes two bubbles "connected"
 
-A raw list of bubbles, one per input waypoint, usually isn't dense enough on its own - global plans can have long straight segments with sparse waypoints, or short ones with tightly-packed waypoints. The band needs a consistent notion of *"is this chain actually gap-free?"*, and that's the **overlap test**, `checkOverlap()` (`eband_local_planner.cpp:1676-1701`):
+A raw list of bubbles, one per input waypoint, usually isn't dense enough on its own - global plans can have long straight segments with sparse waypoints, or short ones with tightly-packed waypoints. The band needs a consistent notion of *"is this chain actually gap-free?"*, and that's the **overlap test**, `checkOverlap()` (`eband_local_planner.cpp:1930-1955`):
 
 ```cpp
 distance = calcBubbleDistance(bubble1, bubble2);   // straight-line, x/y only
@@ -57,7 +60,7 @@ overlapping = distance < min_bubble_overlap_ * (bubble1.expansion + bubble2.expa
 
 ## Filling gaps
 
-When `refineBand()` (`eband_local_planner.cpp:470-509`) finds two adjacent bubbles that fail the overlap test, it doesn't just declare failure - it tries to **bisect the gap**. `fillGap()` (`eband_local_planner.cpp:675-816`) interpolates a new bubble exactly at the midpoint between the two (position-wise: simple averaging; heading-wise: the geodesic midpoint angle), computes *its* expansion from the costmap, and recurses into the two half-gaps this creates - left-to-midpoint and midpoint-to-right - until every adjacent pair overlaps.
+When `refineBand()` (`eband_local_planner.cpp:724-763`) finds two adjacent bubbles that fail the overlap test, it doesn't just declare failure - it tries to **bisect the gap**. `fillGap()` (`eband_local_planner.cpp:929-1070`) interpolates a new bubble exactly at the midpoint between the two (position-wise: simple averaging; heading-wise: the geodesic midpoint angle), computes *its* expansion from the costmap, and recurses into the two half-gaps this creates - left-to-midpoint and midpoint-to-right - until every adjacent pair overlaps.
 
 ```mermaid
 flowchart TB

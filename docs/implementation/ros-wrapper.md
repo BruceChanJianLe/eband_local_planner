@@ -1,6 +1,6 @@
 # `EBandPlannerROS`
 
-Source: `include/eband_local_planner/eband_local_planner_ros.hpp`, `src/eband_local_planner_ros.cpp` (516 lines).
+Source: `include/eband_local_planner/eband_local_planner_ros.hpp`, `src/eband_local_planner_ros.cpp` (596 lines).
 
 This is the `nav2_core::Controller` implementation - the only class nav2's controller server actually knows about. It owns one `EBandPlanner`, one `EBandTrajectoryCtrl`, and one `EBandVisualization`, and its job is entirely plumbing: lifecycle, parameters, transforms, costmap locking, and publishing. All of the actual algorithm lives in the two classes it calls into ([`EBandPlanner`](eband-planner.md), [`EBandTrajectoryCtrl`](trajectory-controller.md)).
 
@@ -19,7 +19,7 @@ sequenceDiagram
     ROS->>ROS: transformGlobalPlan() (moving window)
     ROS->>ROS: lock costmap mutex
     ROS->>EBP: setPlan(transformed_plan)
-    alt fails
+    alt fails and unknown space is not blocked
         ROS->>ROS: costmap_ros_->resetLayers()
         ROS->>EBP: setPlan(transformed_plan) (retry once)
     end
@@ -28,7 +28,9 @@ sequenceDiagram
     ROS->>ROS: publish band for visualization
 ```
 
-The retry-after-`resetLayers()` step (`eband_local_planner_ros.cpp:315-316`) exists because of a known upstream issue: the global planner can keep returning a path that runs through an obstacle the *local* costmap already knows about (stale global information), so before giving up, the local costmap is cleared once and the conversion is retried. If it still fails, `setPlan` throws `nav2_core::InvalidPath`.
+The retry-after-`resetLayers()` step (`eband_local_planner_ros.cpp:366-372`) exists because of a known upstream issue: the global planner can keep returning a path that runs through an obstacle the *local* costmap already knows about (stale global information), so before giving up, the local costmap is cleared once and the conversion is retried. If it still fails, `setPlan` throws `nav2_core::InvalidPath`. The retry is skipped if unknown space is blocked ([`allow_unknown`](../parameters.md#allow_unknown)), because a cleared costmap is all unknown then. The previous plan stays in use if a new one is not accepted.
+
+If only one pose of the plan is inside the local window, the pose of the robot is added in front of it, as the band needs two. A plan with only a goal outside of the window is refused.
 
 ## The moving-window plan transform
 
@@ -39,13 +41,13 @@ The retry-after-`resetLayers()` step (`eband_local_planner_ros.cpp:315-316`) exi
 Already diagrammed at a high level in [Implementation Walkthrough - Overview](index.md#the-per-cycle-update-end-to-end). A few details that matter in practice:
 
 - The input `pose` is transformed into the costmap's global frame first (0.5s `tf` timeout; throws `nav2_core::ControllerTFError` on failure).
-- The **local costmap mutex is locked** around `addFrames`/`transformGlobalPlan`/`optimizeBand` - nav2 costmaps are updated concurrently on a separate thread, so anything reading costmap cells needs the lock - and **explicitly unlocked** before calling into the trajectory controller, since that part of the pipeline only reads the already-optimized band, not the costmap.
+- The **local costmap mutex is locked** around `addFrames`/`transformGlobalPlan`/`optimizeBand` - nav2 costmaps are updated concurrently on a separate thread, so anything reading costmap cells needs the lock - and **explicitly unlocked** before calling into the trajectory controller, since that part of the pipeline only reads the already-optimized band, not the costmap. It is locked once more to [check the command with the footprint](eband-planner.md#footprint-checks).
 - `goal_checker` (the nav2-pluggable goal checker passed into `computeVelocityCommands`) is explicitly ignored - a code comment notes the elastic band has its own internal goal-completion state machine (the in-place-rotation logic inside [`EBandTrajectoryCtrl`](trajectory-controller.md#differential-drive-mode-default)), so nav2's pluggable goal checker is bypassed entirely for this plugin.
-- Any failure along the way (`addFrames`, `optimizeBand`, or `getTwist`/`getTwistDifferentialDrive` all returning failure) is turned into a thrown `nav2_core::NoValidControl`, which is nav2's standard signal to the behavior tree that this control cycle produced nothing usable - triggering nav2's normal recovery behaviors.
+- Any failure along the way (`addFrames`, `optimizeBand`, `getTwist`/`getTwistDifferentialDrive` or `isCommandCollisionFree` returning failure) is turned into a thrown `nav2_core::NoValidControl`, which is nav2's standard signal to the behavior tree that this control cycle produced nothing usable - triggering nav2's normal recovery behaviors. The controller also forgets its last velocity, so a holonomic robot starts from standstill afterwards.
 
 ## `setSpeedLimit` - honoring speed-limited zones
 
-`setSpeedLimit()` (`488-510`) implements nav2's speed-limiting interface (e.g. for speed-restricted costmap filter zones). It keeps a "pristine" copy of the configured maxima (`base_max_vel_lin_`/`base_max_vel_th_`, re-synced whenever those parameters are changed live) so that repeated speed-limit requests are always relative to the *configured* ceiling, not to whatever the previous limit happened to leave behind:
+`setSpeedLimit()` (`568-590`) implements nav2's speed-limiting interface (e.g. for speed-restricted costmap filter zones). It keeps a "pristine" copy of the configured maxima (`base_max_vel_lin_`/`base_max_vel_th_`, re-synced whenever those parameters are changed live) so that repeated speed-limit requests are always relative to the *configured* ceiling, not to whatever the previous limit happened to leave behind:
 
 - `NO_SPEED_LIMIT` → restore both maxima to their pristine values.
 - Percentage-based → scale both linear and angular maxima by the same percentage.
