@@ -97,7 +97,7 @@ Parameters
 | `eband_significant_force_lower_bound` | 0.15 | force magnitude below which forces are ignored |
 | `costmap_weight` | 10.0 | only used if the costmap has no inflation layer: weight used to invert costmap cost into a metric distance. Otherwise the `cost_scaling_factor` of the inflation layer is used, also when it changes at runtime. Its `inflation_radius` minus the inscribed radius of the robot limits the distance assumed in free space, so a small `inflation_radius` also lowers the reachable speed. If it is not larger than the inscribed radius, the distance is only one cell and the robot hardly moves faster than `min_vel_lin` |
 | `allow_unknown` | false | treat unknown space inside the costmap as free instead of blocked. The space outside of the costmap may be part of the plan in both cases, but by default no command moves the robot into it. Without effect if the costmap does not track unknown space (`track_unknown_space`) |
-| `min_plan_poses` | 5 | a global plan with fewer poses is replaced by a straight line from the robot to the goal (values below 2 count as 2) |
+| `min_plan_poses` | 5 | a global plan with fewer poses gets additional poses on the straight lines between its poses, so it keeps its corners. A plan with only one pose becomes a straight line from the robot to the goal. Values below 2 count as 2 |
 | `marker_lifetime` | 0.5 | lifetime of the RViz markers |
 
 Changes with respect to the ROS1 version
