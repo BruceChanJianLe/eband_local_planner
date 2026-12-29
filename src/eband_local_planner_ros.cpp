@@ -399,6 +399,21 @@ namespace eband_local_planner{
   // set global plan to wrapper and pass it to eband
   void EBandPlannerROS::setPlan(const nav_msgs::msg::Path & path)
   {
+    const std::vector<geometry_msgs::msg::PoseStamped> previous_plan = global_plan_;
+    try {
+      if (!acceptPlan(path)) {
+        global_plan_ = previous_plan;
+      }
+    } catch (...) {
+      global_plan_ = previous_plan;
+      eband_trj_ctrl_->resetVelocity();
+      throw;
+    }
+  }
+
+
+  bool EBandPlannerROS::acceptPlan(const nav_msgs::msg::Path & path)
+  {
     //reset the global plan
     global_plan_ = path.poses;
 
@@ -470,12 +485,12 @@ namespace eband_local_planner{
         RCLCPP_WARN(logger_,
           "Plan reduced to a single pose and the robot pose is unavailable; "
           "keeping the previous elastic band");
-        return;
+        return false;
       }
     }
 
     // follow the inflation layer - before the costmap is locked
-    eband_->updateCostScalingFactor();
+    eband_->updateInflationParameters();
 
     // lock the costmap while the band is (re)built from it
     std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> costmap_lock(
@@ -486,8 +501,11 @@ namespace eband_local_planner{
     {
       // We've had some difficulty where the global planner keeps returning a valid path that runs through an obstacle
       // in the local costmap. See issue #5. Here we clear the local costmap and try one more time.
-      costmap_ros_->resetLayers();
-      if (!eband_->setPlan(transformed_plan_)) {
+      const bool retry = !eband_->isUnknownBlocked();
+      if (retry) {
+        costmap_ros_->resetLayers();
+      }
+      if (!retry || !eband_->setPlan(transformed_plan_)) {
         throw nav2_core::PlannerException("Setting plan to Elastic Band method failed!");
       }
     }
@@ -508,6 +526,7 @@ namespace eband_local_planner{
 
     // set goal as not reached
     goal_reached_ = false;
+    return true;
   }
 
 
@@ -518,6 +537,20 @@ namespace eband_local_planner{
   {
     (void) goal_checker;  // eband has its own internal goal handling for the final in-place rotation
 
+    try {
+      return calculateCommand(pose, velocity);
+    } catch (...) {
+      // the robot will be stopped - do not go on accelerating from the last command
+      eband_trj_ctrl_->resetVelocity();
+      throw;
+    }
+  }
+
+
+  geometry_msgs::msg::TwistStamped EBandPlannerROS::calculateCommand(
+    const geometry_msgs::msg::PoseStamped & pose,
+    const geometry_msgs::msg::Twist & velocity)
+  {
     geometry_msgs::msg::TwistStamped cmd_vel;
     cmd_vel.header.stamp = clock_->now();
     cmd_vel.header.frame_id = costmap_ros_->getBaseFrameID();
@@ -540,7 +573,7 @@ namespace eband_local_planner{
     eband_local_planner::AddAtPosition add_frames_at = add_front;
 
     // follow the inflation layer - before the costmap is locked
-    eband_->updateCostScalingFactor();
+    eband_->updateInflationParameters();
 
     // lock the costmap during band optimization - the nav2 costmap is updated concurrently
     std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> costmap_lock(
@@ -616,7 +649,6 @@ namespace eband_local_planner{
       // display current band
       if(eband_->getBand(current_band))
         eband_visual_->publishBand("bubbles", current_band);
-      eband_trj_ctrl_->resetVelocity();
       throw nav2_core::PlannerException("Optimization failed - Band invalid - No controls available");
     }
 
@@ -649,8 +681,6 @@ namespace eband_local_planner{
     costmap_lock.unlock();
     if(!collision_free)
     {
-      // the robot will be stopped - do not go on accelerating from this command
-      eband_trj_ctrl_->resetVelocity();
       throw nav2_core::PlannerException("Velocity command would move the robot into an obstacle");
     }
 

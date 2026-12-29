@@ -39,9 +39,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include <nav2_costmap_2d/footprint.hpp>
 #include <nav2_costmap_2d/inflation_layer.hpp>
+#include <nav2_util/line_iterator.hpp>
 
 namespace eband_local_planner{
 
@@ -68,7 +70,6 @@ namespace eband_local_planner{
 
       // get a pointer to the underlying costmap
       costmap_ = costmap_ros_->getCostmap();
-      collision_checker_.setCostmap(costmap_);
 
       // get footprint of the robot
       footprint_spec_ = costmap_ros_->getRobotFootprint();
@@ -109,7 +110,7 @@ namespace eband_local_planner{
 
     // only used if the costmap has no inflation layer
     costmap_weight_ = config.costmap_weight;
-    updateCostScalingFactor();
+    updateInflationParameters();
 
     // collision checks with the footprint
     differential_drive_ = config.differential_drive;
@@ -121,9 +122,10 @@ namespace eband_local_planner{
     unknown_is_blocked_ = !config.allow_unknown && costmap_ros_->getLayeredCostmap()->isTrackingUnknown();
   }
 
-  void EBandPlanner::updateCostScalingFactor()
+  void EBandPlanner::updateInflationParameters()
   {
     double factor = costmap_weight_;
+    double free_space_distance = std::numeric_limits<double>::infinity();
 
     for(const auto& layer : *costmap_ros_->getLayeredCostmap()->getPlugins())
     {
@@ -138,10 +140,16 @@ namespace eband_local_planner{
           RCLCPP_WARN_ONCE(logger_, "costmap_weight (%f) is ignored, using the cost_scaling_factor (%f) of the inflation layer",
               costmap_weight_, factor);
       }
+
+      double inflation_radius = 0.0;
+      if(costmap_ros_->get_parameter(layer->getName() + ".inflation_radius", inflation_radius))
+        free_space_distance = std::max(costmap_->getResolution(),
+            inflation_radius - costmap_ros_->getLayeredCostmap()->getInscribedRadius());
       break;
     }
 
     cost_scaling_factor_ = factor;
+    free_space_distance_ = free_space_distance;
   }
 
   void EBandPlanner::setVisualization(std::shared_ptr<EBandVisualization> eband_visual)
@@ -183,7 +191,8 @@ namespace eband_local_planner{
 
     // convert frames in path into bubbles in band -> sets center of bubbles and calculates expansion
     RCLCPP_DEBUG(logger_, "Converting Plan to Band");
-    if(!convertPlanToBand(global_plan_, elastic_band_))
+    std::vector<Bubble> band;
+    if(!convertPlanToBand(global_plan_, band))
     {
       RCLCPP_WARN(logger_, "Conversion from plan to elastic band failed. Plan probably not collision free. Plan not set for optimization");
       // TODO try to do local repairs of band
@@ -193,12 +202,13 @@ namespace eband_local_planner{
 
     // close gaps and remove redundant bubbles
     RCLCPP_DEBUG(logger_, "Refining Band");
-    if(!refineBand(elastic_band_))
+    if(!refineBand(band))
     {
       RCLCPP_WARN(logger_, "Band is broken. Could not close gaps in converted path. Path not set. Global replanning needed");
       return false;
     }
 
+    elastic_band_ = band;
 
     RCLCPP_DEBUG(logger_, "Refinement done - Band set.");
     return true;
@@ -595,24 +605,34 @@ namespace eband_local_planner{
     std::vector<geometry_msgs::msg::Point> footprint;
     nav2_costmap_2d::transformFootprint(x, y, theta, footprint_spec_, footprint);
 
-    // Check edge by edge instead of with footprintCost(), which returns the highest cost of all edges: unknown space at
+    // Check cell by cell instead of with footprintCost(), which returns the highest cost of all edges: unknown space at
     // one edge would hide an obstacle at another one, and a corner outside of the costmap could not be told from an obstacle.
+    const auto toCell = [this](double position, double origin) {
+        return static_cast<int>(std::floor((position - origin) / costmap_->getResolution()));
+      };
+    const int size_x = static_cast<int>(costmap_->getSizeInCellsX());
+    const int size_y = static_cast<int>(costmap_->getSizeInCellsY());
     for(size_t i = 0; i < footprint.size(); i++)
     {
       const geometry_msgs::msg::Point& start = footprint[i];
       const geometry_msgs::msg::Point& end = footprint[(i + 1) % footprint.size()];
-      unsigned int start_x, start_y, end_x, end_y;
-      if(!collision_checker_.worldToMap(start.x, start.y, start_x, start_y) ||
-          !collision_checker_.worldToMap(end.x, end.y, end_x, end_y))
-      {
-        if(outside_is_blocked)
-          return true;
-        continue;
-      }
 
-      const double cost = collision_checker_.lineCost(start_x, end_x, start_y, end_y);
-      if(cost == nav2_costmap_2d::LETHAL_OBSTACLE || (cost == nav2_costmap_2d::NO_INFORMATION && unknown_is_blocked_))
-        return true;
+      for(nav2_util::LineIterator line(
+            toCell(start.x, costmap_->getOriginX()), toCell(start.y, costmap_->getOriginY()),
+            toCell(end.x, costmap_->getOriginX()), toCell(end.y, costmap_->getOriginY()));
+          line.isValid(); line.advance())
+      {
+        if(line.getX() < 0 || line.getY() < 0 || line.getX() >= size_x || line.getY() >= size_y)
+        {
+          if(outside_is_blocked)
+            return true;
+          continue;
+        }
+
+        const unsigned char cost = costmap_->getCost(line.getX(), line.getY());
+        if(cost == nav2_costmap_2d::LETHAL_OBSTACLE || (cost == nav2_costmap_2d::NO_INFORMATION && unknown_is_blocked_))
+          return true;
+      }
     }
 
     return false;
@@ -2039,7 +2059,7 @@ namespace eband_local_planner{
         disc_cost = 1;
       }
       double factor = ((double) disc_cost) / (nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE - 1);
-      distance = -log(factor) / weight;
+      distance = std::min(-log(factor) / weight, free_space_distance_);
     }
 
     return true;

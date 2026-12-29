@@ -66,7 +66,6 @@
 
 // costmap & geometry
 #include <nav2_costmap_2d/costmap_2d_ros.hpp>
-#include <nav2_costmap_2d/footprint_collision_checker.hpp>
 
 namespace eband_local_planner{
 
@@ -102,11 +101,18 @@ namespace eband_local_planner{
       void setParameters(const EBandConfig& config);
 
       /**
-       * @brief Reads the cost_scaling_factor of the costmap's inflation layer, which is needed to convert costs to distances.
+       * @brief Reads the cost_scaling_factor and the inflation_radius of the costmap's inflation layer, which are needed to
+       * convert costs to distances.
        * Follows changes at runtime when called regularly. Must not be called while the costmap is locked, as it accesses
        * the parameters of the costmap node.
        */
-      void updateCostScalingFactor();
+      void updateInflationParameters();
+
+      /**
+       * @brief Is unknown space treated as an obstacle?
+       * @return true if it is, always false if the costmap does not track unknown space
+       */
+      bool isUnknownBlocked() const { return unknown_is_blocked_; }
 
       /**
        * @brief passes a reference to the eband visualization object which can be used to visualize the band optimization
@@ -185,6 +191,7 @@ namespace eband_local_planner{
       double significant_force_; ///@brief lower bound for absolute value of force below which it is treated as insignificant (no recursive approximation)
       double costmap_weight_; ///<@brief scaling factor which is used if the costmap has no inflation layer
       double cost_scaling_factor_; ///<@brief scaling factor in use to convert costs to distances
+      double free_space_distance_; ///<@brief distance to obstacles which is certain where the costmap is not inflated
       bool differential_drive_; ///<@brief the robot always faces its direction of travel
       double rotation_correction_threshold_; ///<@brief distance to the goal below which a holonomic robot takes the heading of the bubbles
       double xy_goal_tolerance_; ///<@brief distance to the goal below which the robot only turns to the heading of the goal
@@ -202,7 +209,6 @@ namespace eband_local_planner{
       // data
       std::vector<geometry_msgs::msg::Point> footprint_spec_; // specification of robot footprint as vector of corner points
       nav2_costmap_2d::Costmap2D* costmap_; // pointer to underlying costmap
-      nav2_costmap_2d::FootprintCollisionChecker<nav2_costmap_2d::Costmap2D*> collision_checker_;
       std::vector<geometry_msgs::msg::PoseStamped> global_plan_; // copy of the plan that shall be optimized
       std::vector<Bubble> elastic_band_;
 

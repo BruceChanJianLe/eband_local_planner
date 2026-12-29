@@ -48,6 +48,7 @@ struct World
   std::string footprint;  // empty: circular robot with a radius of 0.2 m
   bool inflation{true};
   double cost_scaling_factor{10.0};
+  double inflation_radius{2.0};
   bool track_unknown{false};
 };
 
@@ -127,7 +128,7 @@ protected:
       costmap_ros_->declare_parameter(
         "inflation.plugin", std::string("nav2_costmap_2d::InflationLayer"));
       costmap_ros_->declare_parameter("inflation.cost_scaling_factor", world.cost_scaling_factor);
-      costmap_ros_->declare_parameter("inflation.inflation_radius", 2.0);
+      costmap_ros_->declare_parameter("inflation.inflation_radius", world.inflation_radius);
       set("plugins", std::vector<std::string>{"inflation"});
     } else {
       set("plugins", std::vector<std::string>{});
@@ -360,7 +361,7 @@ TEST_F(EBandDistanceTest, usesCostScalingFactorOfInflationLayer)
   // the factor may change at runtime
   costmap_ros_->set_parameter(rclcpp::Parameter("inflation.cost_scaling_factor", 5.0));
   paintWall();
-  band_planner.updateCostScalingFactor();
+  band_planner.updateInflationParameters();
   EXPECT_NEAR(expansion(band_planner), 0.8, 1.5 * RESOLUTION);
 }
 
@@ -376,6 +377,60 @@ TEST_F(EBandDistanceTest, usesCostmapWeightWithoutInflationLayer)
   config.costmap_weight = 4.0;
   band_planner.setParameters(config);
   EXPECT_NEAR(expansion(band_planner), -std::log(100.0 / 252.0) / 4.0, 1e-6);
+}
+
+TEST_F(EBandDistanceTest, freeSpaceIsLimitedByInflationRadius)
+{
+  World world;
+  world.cost_scaling_factor = 3.0;
+  world.inflation_radius = 0.55;
+  world.track_unknown = true;
+  createCostmap(world);
+  EBandPlanner band_planner;
+  band_planner.initialize(node_, costmap_ros_);
+  EBandConfig config;
+  config.allow_unknown = true;
+  band_planner.setParameters(config);
+
+  // inflation radius minus the radius of the robot
+  EXPECT_NEAR(expansion(band_planner), 0.35, 0.01);
+  fill(0.0, 0.0, MAP_SIZE, MAP_SIZE, nav2_costmap_2d::NO_INFORMATION);
+  EXPECT_NEAR(expansion(band_planner), 0.35, 0.01);
+
+  std::vector<Bubble> band;
+  ASSERT_TRUE(band_planner.setPlan(line({7.0, 3.0, 0.0}, {8.0, 3.0, 0.0}, 0.0).poses));
+  ASSERT_TRUE(band_planner.getBand(band));
+  EXPECT_NEAR(band.front().expansion, 0.35, 0.01);
+}
+
+TEST_F(EBandDistanceTest, bandKeepsDetourAroundObstacle)
+{
+  World world;
+  world.cost_scaling_factor = 3.0;
+  world.inflation_radius = 0.55;
+  createCostmap(world);
+  fill(2.95, 2.95, 3.05, 3.05, nav2_costmap_2d::LETHAL_OBSTACLE);
+  inflate();
+  EBandPlanner band_planner;
+  band_planner.initialize(node_, costmap_ros_);
+  band_planner.setParameters(EBandConfig{});
+
+  auto plan = line({1.8, 3.0, 0.0}, {3.0, 3.8, 0.0}, 0.0).poses;
+  const auto second_half = line({3.0, 3.8, 0.0}, {4.2, 3.0, 0.0}, 0.0).poses;
+  plan.insert(plan.end(), second_half.begin() + 1, second_half.end());
+  std::vector<Bubble> band;
+  ASSERT_TRUE(band_planner.setPlan(plan));
+  ASSERT_TRUE(band_planner.getBand(band));
+
+  for (size_t i = 0; i + 1 < band.size(); ++i) {
+    const auto & start = band[i].center.pose.position;
+    const auto & end = band[i + 1].center.pose.position;
+    for (int j = 0; j <= 100; ++j) {
+      const double x = start.x + j / 100.0 * (end.x - start.x);
+      const double y = start.y + j / 100.0 * (end.y - start.y);
+      ASSERT_GT(std::hypot(x - 3.0, y - 3.0), 0.2) << "at " << x << ", " << y;
+    }
+  }
 }
 
 // ---- unknown space ----
@@ -399,6 +454,23 @@ TEST_F(EBandUnknownTest, unknownSpaceIsBlockedByDefault)
   world.track_unknown = true;
   createPlanner(world, true);
   EXPECT_THROW(planThroughUnknown(), nav2_core::PlannerException);
+}
+
+TEST_F(EBandUnknownTest, costmapIsNotClearedIfUnknownSpaceIsBlocked)
+{
+  World world;
+  world.track_unknown = true;
+  createPlanner(world, true);
+  fill(3.0, 0.0, 3.3, MAP_SIZE, nav2_costmap_2d::LETHAL_OBSTACLE);
+  moveRobot({2.0, 3.0, 0.0});
+
+  const auto * costmap = costmap_ros_->getCostmap();
+  const size_t size = costmap->getSizeInCellsX() * costmap->getSizeInCellsY();
+  const std::vector<unsigned char> before(costmap->getCharMap(), costmap->getCharMap() + size);
+  EXPECT_THROW(
+    planner_->setPlan(line(robot_, {4.0, 3.0, 0.0}, 0.0)), nav2_core::PlannerException);
+  const std::vector<unsigned char> after(costmap->getCharMap(), costmap->getCharMap() + size);
+  EXPECT_TRUE(before == after);
 }
 
 TEST_F(EBandUnknownTest, unknownSpaceCanBeAllowed)
@@ -478,6 +550,29 @@ TEST_F(EBandTest, commandIsCheckedWithTheFootprintOnTheWay)
   EXPECT_FALSE(band_planner.isCommandCollisionFree(pose, command));
   command.linear.y = -1.5;
   EXPECT_TRUE(band_planner.isCommandCollisionFree(pose, command));
+}
+
+TEST_F(EBandTest, footprintPartlyOutsideOfTheCostmapIsChecked)
+{
+  World world;
+  world.footprint = LONG_FOOTPRINT;
+  createCostmap(world);
+  // next to the left side of the robot, close to the corner which is still inside the costmap
+  fill(0.72, 3.27, 0.78, 3.33, nav2_costmap_2d::LETHAL_OBSTACLE);
+  fill(5.26, 3.27, 5.29, 3.33, nav2_costmap_2d::LETHAL_OBSTACLE);
+  inflate();
+  EBandPlanner band_planner;
+  band_planner.initialize(node_, costmap_ros_);
+  band_planner.setParameters(EBandConfig{});
+
+  for (const double x : {0.35, 5.7}) {
+    const auto pose = toMsg({x, 3.0, 0.0}).pose;
+    geometry_msgs::msg::Twist command;
+    command.linear.y = 1.5;
+    EXPECT_FALSE(band_planner.isCommandCollisionFree(pose, command)) << "at " << x;
+    command.linear.y = -1.5;
+    EXPECT_TRUE(band_planner.isCommandCollisionFree(pose, command)) << "at " << x;
+  }
 }
 
 TEST_P(EBandDriveTest, longRobotDoesNotPlanToGoalYawInCollision)
@@ -583,6 +678,33 @@ TEST_F(EBandTest, holonomicRobotStartsSlowlyAfterRefusal)
   fill(0.0, 0.0, MAP_SIZE, MAP_SIZE, nav2_costmap_2d::FREE_SPACE);
   planner_->setPlan(line(robot_, {4.5, 3.0, 0.0}, 0.0));
   EXPECT_LE(compute().linear.x, 0.1 + 1e-6);
+}
+
+TEST_F(EBandTest, holonomicRobotStartsSlowlyAfterEveryRefusal)
+{
+  createPlanner(World{}, false);
+  moveRobot({1.0, 3.0, 0.0});
+  planner_->setPlan(line(robot_, {5.0, 3.0, 0.0}, 0.0));
+
+  for (int i = 0; i < 10; ++i) {
+    ASSERT_NO_THROW(step());
+  }
+  ASSERT_GT(velocity_.linear.x, 0.2);
+  fill(
+    robot_.x - 0.1, robot_.y - 0.1, robot_.x + 0.1, robot_.y + 0.1,
+    nav2_costmap_2d::LETHAL_OBSTACLE);
+  EXPECT_THROW(compute(), nav2_core::PlannerException);
+  fill(0.0, 0.0, MAP_SIZE, MAP_SIZE, nav2_costmap_2d::FREE_SPACE);
+  EXPECT_LE(compute().linear.x, 0.1 + 1e-6);
+
+  for (int i = 0; i < 10; ++i) {
+    ASSERT_NO_THROW(step());
+  }
+  ASSERT_GT(velocity_.linear.x, 0.2);
+  EXPECT_THROW(planner_->setPlan(nav_msgs::msg::Path{}), nav2_core::PlannerException);
+  // the previous plan is still valid
+  ASSERT_NO_THROW(velocity_ = compute());
+  EXPECT_LE(velocity_.linear.x, 0.1 + 1e-6);
 }
 
 }  // namespace
