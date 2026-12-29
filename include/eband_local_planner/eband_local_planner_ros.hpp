@@ -144,6 +144,22 @@ namespace eband_local_planner{
     private:
 
       /**
+       * @brief Does the work of setPlan(), which restores the previous global plan if this one is not accepted
+       * @param path the global plan
+       */
+      void acceptPlan(const nav_msgs::msg::Path & path);
+
+      /**
+       * @brief Does the work of computeVelocityCommands(), which resets the controller if this throws
+       * @param pose current robot pose
+       * @param velocity current robot velocity (in the base frame)
+       * @return the velocity command
+       */
+      geometry_msgs::msg::TwistStamped calculateCommand(
+        const geometry_msgs::msg::PoseStamped & pose,
+        const geometry_msgs::msg::Twist & velocity);
+
+      /**
        * @brief Callback executed when a parameter of this plugin is changed at runtime
        * @param parameters list of changed parameters
        * @return result of the parameter update

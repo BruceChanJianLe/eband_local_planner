@@ -6,32 +6,35 @@ A direct index from concept to implementation. If you already know *what* you're
 
 | Concept | Function | Location | Explained on |
 |---|---|---|---|
-| Bubble radius from costmap cost | `calcObstacleKinematicDistance()` | `1777-1834` | [Bubbles](algorithm/bubbles.md), [Mathematics](mathematics.md#bubble-expansion) |
-| Path → band conversion | `convertPlanToBand()` | `1839-1894` | [`EBandPlanner`](implementation/eband-planner.md#band-construction-convertplantoband) |
+| Bubble radius from costmap cost | `calcObstacleKinematicDistance()` | `2031-2092` | [Bubbles](algorithm/bubbles.md), [Mathematics](mathematics.md#bubble-expansion) |
+| Path → band conversion | `convertPlanToBand()` | `2097-2152` | [`EBandPlanner`](implementation/eband-planner.md#band-construction-convertplantoband) |
 | Band → path conversion | `convertBandToPlan()` | - | [`EBandPlanner`](implementation/eband-planner.md) |
-| Gap-closing / redundancy removal | `refineBand()`, `removeAndFill()` | `470-509`, `512-672` | [Bubbles](algorithm/bubbles.md#filling-gaps) |
-| Recursive gap bisection | `fillGap()` | `675-816` | [Bubbles](algorithm/bubbles.md#filling-gaps) |
-| Bubble connectivity test | `checkOverlap()` | `1676-1701` | [Bubbles](algorithm/bubbles.md#what-makes-two-bubbles-connected), [Mathematics](mathematics.md#bubble-connectivity-overlap) |
-| Midpoint interpolation for gap-filling | `interpolateBubbles()` | `1649-1670` | [`EBandPlanner`](implementation/eband-planner.md#refinement-refineband-removeandfill-fillgap) |
-| Straight-line distance between bubbles | `calcBubbleDistance()` | `1704-1736` | [Bubbles](algorithm/bubbles.md#what-makes-two-bubbles-connected) |
-| Bubble-to-bubble difference vector | `calcBubbleDifference()` | `1739-1774` | [Mathematics](mathematics.md#internal-force) |
-| Internal (tension) force | `calcInternalForces()` | `1358-1433` | [Forces](algorithm/forces.md#internal-force-straighten-out), [Mathematics](mathematics.md#internal-force) |
-| External (repulsion) force | `calcExternalForces()` | `1436-1572` | [Forces](algorithm/forces.md#external-force-stay-away-from-obstacles), [Mathematics](mathematics.md#external-force) |
-| Force superposition | `getForcesAt()` | `1320-1355` | [`EBandPlanner`](implementation/eband-planner.md#forces-getforcesat-calcinternalforces-calcexternalforces-suppresstangentialforces) |
-| Tangential-component removal | `suppressTangentialForces()` | `1575-1627` | [Forces](algorithm/forces.md#combining-and-filtering-the-forces), [Mathematics](mathematics.md#combining-forces-tangential-suppression) |
-| Outer optimization loop | `optimizeBand()` | `390-465` | [Optimization Loop](algorithm/optimization-loop.md#sweeping-the-whole-band) |
-| One forward+backward sweep | `modifyBandArtificialForce()` | `821-973` | [Optimization Loop](algorithm/optimization-loop.md#sweeping-the-whole-band) |
-| Single-bubble move + adaptive step | `applyForces()` | `976-1183` | [Optimization Loop](algorithm/optimization-loop.md#one-bubbles-move-adaptive-step-size), [Mathematics](mathematics.md#applying-a-force-the-adaptive-step) |
-| Bisection equilibrium search | `moveApproximateEquilibrium()` | `1186-1317` | [Optimization Loop](algorithm/optimization-loop.md#when-a-step-overshoots-the-equilibrium-approximation), [Mathematics](mathematics.md#equilibrium-approximation-bounded-bisection) |
+| Gap-closing / redundancy removal | `refineBand()`, `removeAndFill()` | `724-763`, `766-926` | [Bubbles](algorithm/bubbles.md#filling-gaps) |
+| Recursive gap bisection | `fillGap()` | `929-1070` | [Bubbles](algorithm/bubbles.md#filling-gaps) |
+| Bubble connectivity test | `checkOverlap()` | `1930-1955` | [Bubbles](algorithm/bubbles.md#what-makes-two-bubbles-connected), [Mathematics](mathematics.md#bubble-connectivity-overlap) |
+| Midpoint interpolation for gap-filling | `interpolateBubbles()` | `1886-1927` | [`EBandPlanner`](implementation/eband-planner.md#refinement-refineband-removeandfill-fillgap) |
+| Straight-line distance between bubbles | `calcBubbleDistance()` | `1958-1990` | [Bubbles](algorithm/bubbles.md#what-makes-two-bubbles-connected) |
+| Bubble-to-bubble difference vector | `calcBubbleDifference()` | `1993-2028` | [Mathematics](mathematics.md#internal-force) |
+| Internal (tension) force | `calcInternalForces()` | `1612-1687` | [Forces](algorithm/forces.md#internal-force-straighten-out), [Mathematics](mathematics.md#internal-force) |
+| External (repulsion) force | `calcExternalForces()` | `1690-1826` | [Forces](algorithm/forces.md#external-force-stay-away-from-obstacles), [Mathematics](mathematics.md#external-force) |
+| Force superposition | `getForcesAt()` | `1574-1609` | [`EBandPlanner`](implementation/eband-planner.md#forces-getforcesat-calcinternalforces-calcexternalforces-suppresstangentialforces) |
+| Tangential-component removal | `suppressTangentialForces()` | `1829-1881` | [Forces](algorithm/forces.md#combining-and-filtering-the-forces), [Mathematics](mathematics.md#combining-forces-tangential-suppression) |
+| Decay rate and free-space limit from the inflation layer | `updateInflationParameters()` | `125-153` | [Bubbles](algorithm/bubbles.md#where-the-radius-comes-from) |
+| Footprint check of the band | `isBandInCollision()`, `isPoseInCollision()` | `668-721`, `608-665` | [`EBandPlanner`](implementation/eband-planner.md#footprint-checks) |
+| Footprint check of a command | `isCommandCollisionFree()` | `531-603` | [`EBandPlanner`](implementation/eband-planner.md#footprint-checks) |
+| Outer optimization loop | `optimizeBand()` | `441-528` | [Optimization Loop](algorithm/optimization-loop.md#sweeping-the-whole-band) |
+| One forward+backward sweep | `modifyBandArtificialForce()` | `1075-1227` | [Optimization Loop](algorithm/optimization-loop.md#sweeping-the-whole-band) |
+| Single-bubble move + adaptive step | `applyForces()` | `1230-1437` | [Optimization Loop](algorithm/optimization-loop.md#one-bubbles-move-adaptive-step-size), [Mathematics](mathematics.md#applying-a-force-the-adaptive-step) |
+| Bisection equilibrium search | `moveApproximateEquilibrium()` | `1440-1571` | [Optimization Loop](algorithm/optimization-loop.md#when-a-step-overshoots-the-equilibrium-approximation), [Mathematics](mathematics.md#equilibrium-approximation-bounded-bisection) |
 
 ## `EBandTrajectoryCtrl` (`eband_trajectory_controller.cpp`)
 
 | Concept | Function | Location | Explained on |
 |---|---|---|---|
-| Diff-drive control law (default) | `getTwistDifferentialDrive()` | `165-338` | [Trajectory Controller](implementation/trajectory-controller.md#differential-drive-mode-default) |
-| Holonomic virtual-mass control law | `getTwist()` | `341-682` | [Trajectory Controller](implementation/trajectory-controller.md#holonomic-mode-differential_drive-false), [Mathematics](mathematics.md#the-trajectory-controllers-control-law-holonomic-mode) |
-| Braking-distance speed limit | `getBubbleTargetVel()` | `685-742` | [Mathematics](mathematics.md#braking-distance-speed-limit) |
-| Final safety clamp | `limitTwist()` | `837-890` | [Trajectory Controller](implementation/trajectory-controller.md#limittwist-the-final-safety-clamp) |
+| Diff-drive control law (default) | `getTwistDifferentialDrive()` | `170-343` | [Trajectory Controller](implementation/trajectory-controller.md#differential-drive-mode-default) |
+| Holonomic virtual-mass control law | `getTwist()` | `346-687` | [Trajectory Controller](implementation/trajectory-controller.md#holonomic-mode-differential_drive-false), [Mathematics](mathematics.md#the-trajectory-controllers-control-law-holonomic-mode) |
+| Braking-distance speed limit | `getBubbleTargetVel()` | `690-747` | [Mathematics](mathematics.md#braking-distance-speed-limit) |
+| Final safety clamp | `limitTwist()` | `842-895` | [Trajectory Controller](implementation/trajectory-controller.md#limittwist-the-final-safety-clamp) |
 | Frame-difference helper (holonomic) | `getFrame1ToFrame2InRefFrame()` | - | [Trajectory Controller](implementation/trajectory-controller.md#two-frame-difference-helpers-two-different-purposes) |
 | Frame-difference helper (diff-drive) | `getFrame1ToFrame2InRefFrameNew()` | - | [Trajectory Controller](implementation/trajectory-controller.md#two-frame-difference-helpers-two-different-purposes) |
 
@@ -39,12 +42,12 @@ A direct index from concept to implementation. If you already know *what* you're
 
 | Concept | Function | Location | Explained on |
 |---|---|---|---|
-| Plugin lifecycle | `configure()`/`activate()`/`deactivate()`/`cleanup()` | `50-99`, `241-265` | [ROS Wrapper](implementation/ros-wrapper.md#lifecycle) |
-| Installing a new global plan | `setPlan()` | `283-339` | [ROS Wrapper](implementation/ros-wrapper.md#setplan-installing-a-new-global-plan) |
-| Per-cycle control | `computeVelocityCommands()` | `342-485` | [ROS Wrapper](implementation/ros-wrapper.md#computevelocitycommands-the-per-cycle-call) |
-| nav2 speed-limit zones | `setSpeedLimit()` | `488-510` | [ROS Wrapper](implementation/ros-wrapper.md#setspeedlimit-honoring-speed-limited-zones) |
-| Live parameter updates | `dynamicParametersCallback()` | `178-238` | [Parameter Reference](parameters.md) |
-| Parameter loading | `loadParameters()` | `102-158` | [Parameter Reference](parameters.md) |
+| Plugin lifecycle | `configure()`/`activate()`/`deactivate()`/`cleanup()` | `50-99`, `243-267` | [ROS Wrapper](implementation/ros-wrapper.md#lifecycle) |
+| Installing a new global plan | `setPlan()` | `285-384` | [ROS Wrapper](implementation/ros-wrapper.md#setplan-installing-a-new-global-plan) |
+| Per-cycle control | `computeVelocityCommands()` | `387-557` | [ROS Wrapper](implementation/ros-wrapper.md#computevelocitycommands-the-per-cycle-call) |
+| nav2 speed-limit zones | `setSpeedLimit()` | `560-582` | [ROS Wrapper](implementation/ros-wrapper.md#setspeedlimit-honoring-speed-limited-zones) |
+| Live parameter updates | `dynamicParametersCallback()` | `179-240` | [Parameter Reference](parameters.md) |
+| Parameter loading | `loadParameters()` | `102-159` | [Parameter Reference](parameters.md) |
 | Moving-window plan transform | `transformGlobalPlan()` (`conversions_and_types.cpp`) | `95-204` | [ROS Wrapper](implementation/ros-wrapper.md#the-moving-window-plan-transform) |
 | Footprint-derived turning radius | `getCircumscribedRadius()` (`conversions_and_types.cpp`) | `206-224` | [Failure Cases](failure-cases.md#bad-footprint) |
 
@@ -70,7 +73,6 @@ A direct index from concept to implementation. If you already know *what* you're
 
 | Item | Where | Note |
 |---|---|---|
-| `footprint_spec_` member | `EBandPlanner`, `eband_local_planner.hpp:177` | Assigned once, never read; `getCircumscribedRadius()` is used everywhere instead. See [`EBandPlanner`](implementation/eband-planner.md#known-dead-code). |
 | `bubbleHeadingToMarker()` | `EBandVisualization` | Fully implemented, zero call sites. |
 | `publishForceList()` / per-bubble `publishForce()` | `EBandVisualization` / `EBandPlanner` | Only called inside `#ifdef DEBUG_EBAND_`, which is commented out by default. See [Visualization](implementation/visualization.md#what-actually-gets-published). |
 

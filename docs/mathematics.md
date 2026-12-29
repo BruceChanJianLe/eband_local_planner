@@ -2,7 +2,7 @@
 
 This page writes out every formula the planner actually evaluates, in the order they're used: turning a pose into a bubble radius, computing forces, and turning forces into motion. Each formula gets three things: **what it computes**, its **intuition** in plain English, and its **effect** on the optimization. If you want the surrounding algorithmic story instead of the raw formulas, read [The Elastic Band Algorithm](algorithm/index.md) first - this page assumes you've seen that.
 
-Throughout, $\gamma$ = `costmap_weight`, $k_i$ = `eband_internal_force_gain`, $k_e$ = `eband_external_force_gain`, and bubble $i$ has center $c_i = (x_i, y_i)$ and expansion (radius) $r_i$.
+Throughout, $\gamma$ = the `cost_scaling_factor` of the inflation layer (`costmap_weight` without this layer), $k_i$ = `eband_internal_force_gain`, $k_e$ = `eband_external_force_gain`, and bubble $i$ has center $c_i = (x_i, y_i)$ and expansion (radius) $r_i$.
 
 ## Bubble expansion
 
@@ -18,10 +18,10 @@ where $d$ is distance beyond the robot's inscribed radius and $\gamma_{\text{lay
 r = -\frac{1}{\gamma}\ln\!\left(\frac{\text{cost}}{C_{\max}-1}\right)
 \]
 
-using the planner's own `costmap_weight` ($\gamma$) as the assumed decay rate, with `cost = 0` (lethal or inscribed-obstacle cost) short-circuited to $r = 0$, and free space (`cost == 0`) floored at `cost = 1` to keep the logarithm defined.
+with $\gamma = \gamma_{\text{layer}}$, read from the inflation layer. Lethal and inscribed-obstacle cost, and by default unknown space, are short-circuited to $r = 0$. Free space (`cost == 0`) is floored at `cost = 1` to keep the logarithm defined. The result is limited to `inflation_radius` minus the inscribed radius (at least one cell), because the costmap proves no more free distance than that.
 
 !!! note "Intuition"
-    This is just "invert the exponential decay to get distance back out of cost." If $\gamma$ in this formula doesn't match the inflation layer's real $\gamma_{\text{layer}}$, you get a radius that's still qualitatively correct (small near obstacles, large in open space) but not numerically equal to the true physical distance. That's exactly why `costmap_weight` needs to be tuned to match your inflation layer - see [Parameter Reference - `costmap_weight`](parameters.md#costmap_weight).
+    This is just "invert the exponential decay to get distance back out of cost." Both sides use the same decay rate, so $r$ is the real distance up to the resolution of the costmap. Only without an inflation layer does the rate come from [`costmap_weight`](parameters.md#costmap_weight).
 
 !!! note "Effect on optimization"
     $r_i$ isn't just a rendering radius - it's reused as **both** the finite-difference sampling offset in the external force (below) **and** the adaptive step size during optimization ([The Optimization Loop](algorithm/optimization-loop.md)). An under- or over-estimated $r_i$ therefore biases both how strongly obstacles are felt and how far bubbles are allowed to jump per iteration.

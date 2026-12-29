@@ -101,6 +101,20 @@ namespace eband_local_planner{
       void setParameters(const EBandConfig& config);
 
       /**
+       * @brief Reads the cost_scaling_factor and the inflation_radius of the costmap's inflation layer, which are needed to
+       * convert costs to distances.
+       * Follows changes at runtime when called regularly. Must not be called while the costmap is locked, as it accesses
+       * the parameters of the costmap node.
+       */
+      void updateInflationParameters();
+
+      /**
+       * @brief Is unknown space treated as an obstacle?
+       * @return true if it is, always false if the costmap does not track unknown space
+       */
+      bool isUnknownBlocked() const { return unknown_is_blocked_; }
+
+      /**
        * @brief passes a reference to the eband visualization object which can be used to visualize the band optimization
        * @param pointer to visualization object
        */
@@ -136,9 +150,10 @@ namespace eband_local_planner{
 
       /**
        * @brief cycles over the elastic band set before and optimizes it locally by minimizing an energy-function
+       * @param band_ends_at_goal true if the last bubble is the goal and not just the end of the local window
        * @return true if band is valid
        */
-      bool optimizeBand();
+      bool optimizeBand(bool band_ends_at_goal);
 
       /**
        * @brief cycles over the elastic band checks it for validity and optimizes it locally by minimizing an energy-function
@@ -146,6 +161,19 @@ namespace eband_local_planner{
        * @return true if band is valid
        */
       bool optimizeBand(std::vector<Bubble>& band);
+
+      /**
+       * @brief Simulates a velocity command and checks the footprint on the way. Looks ahead for one control period plus
+       * the distance needed to brake, but not further than the next bubble, as the band is checked on its own.
+       * A turn in place, and any turn of a holonomic robot, is followed not further than the heading the robot turns to.
+       * The control period is always checked in full.
+       * @param robot_pose current pose of the robot in the frame of the costmap
+       * @param command velocity command in the frame of the robot
+       * @param in_final_goal_turn a differential-drive robot turns to the heading of the last bubble, not towards the next one
+       * @return true if the robot does not collide
+       */
+      bool isCommandCollisionFree(const geometry_msgs::msg::Pose& robot_pose, const geometry_msgs::msg::Twist& command,
+          bool in_final_goal_turn);
 
     private:
       // pointer to external objects (do NOT delete object)
@@ -165,13 +193,22 @@ namespace eband_local_planner{
       int max_recursion_depth_approx_equi_; ///@brief maximum depth for recursive approximation to constrain computational burden
       double equilibrium_relative_overshoot_; ///@brief percentage of old force for which a new force is considered significant when higher as this value
       double significant_force_; ///@brief lower bound for absolute value of force below which it is treated as insignificant (no recursive approximation)
-      double costmap_weight_; // the costmap weight or scaling factor
+      double costmap_weight_; ///<@brief scaling factor which is used if the costmap has no inflation layer
+      double cost_scaling_factor_; ///<@brief scaling factor in use to convert costs to distances
+      double free_space_distance_; ///<@brief distance to obstacles which is certain where the costmap is not inflated
+      bool differential_drive_; ///<@brief the robot always faces its direction of travel
+      double rotation_correction_threshold_; ///<@brief distance to the goal below which a holonomic robot takes the heading of the bubbles
+      double xy_goal_tolerance_; ///<@brief distance to the goal below which the robot only turns to the heading of the goal
+      double control_period_; ///<@brief time between two commands
+      double acc_max_trans_, acc_max_rot_; ///<@brief accelerations used to calculate the braking distance
+      bool unknown_is_blocked_; ///<@brief treat unknown space as obstacle - never set if the costmap does not track unknown space
 
       // pointer to locally created objects (delete - except for smart-ptrs:)
       std::shared_ptr<EBandVisualization> eband_visual_; // pointer to visualization object
 
       // flags
       bool initialized_, visualization_;
+      bool band_ends_at_goal_{false}; ///<@brief the last bubble is the goal and not just the end of the local window
 
       // data
       std::vector<geometry_msgs::msg::Point> footprint_spec_; // specification of robot footprint as vector of corner points
@@ -181,6 +218,25 @@ namespace eband_local_planner{
 
 
       // methods
+
+      // collision checks with the full footprint
+
+      /**
+       * @brief Checks the robot at a pose, with its footprint or - if it is circular - with the inflated cost at its center
+       * @param x, y, theta pose of the robot
+       * @param outside_is_unknown treat the space outside of the costmap like unknown space, otherwise as free
+       * @return true if the robot collides
+       */
+      bool isPoseInCollision(double x, double y, double theta, bool outside_is_unknown);
+
+
+      /**
+       * @brief Moves the footprint along the band with the heading the controller will give to the robot
+       * @param band which shall be checked
+       * @return true if the robot collides somewhere. Always false for a circular robot, for which the size of the bubbles is sufficient.
+       */
+      bool isBandInCollision(const std::vector<Bubble>& band);
+
 
       // band refinement (filling of gaps & removing redundant bubbles)
 
@@ -289,7 +345,10 @@ namespace eband_local_planner{
 
 
       /**
-       * @brief Calculates the distance between the center of a bubble and the closest obstacle [depends kinematics, shape, environment]
+       * @brief Calculates the distance between the inscribed circle of the robot and the closest obstacle from the cost at the
+       * center of a bubble.
+       * Does not consider the shape of the robot, which isBandInCollision() and isCommandCollisionFree() check. Limited in
+       * free space, see updateInflationParameters(). Zero in unknown space if that is blocked.
        * @param center of bubble as Pose
        * @param reference to distance variable
        * @return True if successfully calculated distance false otherwise

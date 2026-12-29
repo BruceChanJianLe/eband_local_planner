@@ -15,9 +15,9 @@ This page is organized by symptom, not by parameter - start with what your robot
 
 ## Robot hugs walls
 
-**Why it happens:** the band settled into a shape that runs closer to one obstacle than it should, most often because `eband_external_force_gain` is too low relative to `eband_internal_force_gain` - the "straighten the path" pull is winning over the "stay away from the wall" push wherever the global path already ran close to a wall. It can also happen if `costmap_weight` doesn't match your inflation layer's `cost_scaling_factor` (see [Parameter Reference - `costmap_weight`](parameters.md#costmap_weight)): the recovered "distance" the external force is computed from is then systematically wrong, and can under-estimate how close the robot really is.
+**Why it happens:** the band settled into a shape that runs closer to one obstacle than it should, most often because `eband_external_force_gain` is too low relative to `eband_internal_force_gain` - the "straighten the path" pull is winning over the "stay away from the wall" push wherever the global path already ran close to a wall. It can also happen if the `inflation_radius` of your local costmap is small: outside of the inflated area there is no repulsion at all (see [Common Failure Cases](failure-cases.md#incorrect-inflation-layer-configuration)).
 
-**Relevant parameters:** [`eband_external_force_gain`](parameters.md#eband_external_force_gain) (raise it), [`eband_internal_force_gain`](parameters.md#eband_internal_force_gain) (or lower this instead), [`costmap_weight`](parameters.md#costmap_weight) (verify against your inflation layer first).
+**Relevant parameters:** [`eband_external_force_gain`](parameters.md#eband_external_force_gain) (raise it), [`eband_internal_force_gain`](parameters.md#eband_internal_force_gain) (or lower this instead), and the `inflation_radius` of the local costmap's inflation layer.
 
 **Expected tradeoffs:** raising `eband_external_force_gain` too far overcorrects into hugging the *opposite* wall in a corridor (the band gets pushed by both sides and settles off-center), or makes the band twitchy near any obstacle at all. Try the [Obstacle Repulsion playground](playground/obstacle-repulsion.md) to build intuition for how much push a given gain actually produces before changing this on a real robot.
 
@@ -25,12 +25,20 @@ This page is organized by symptom, not by parameter - start with what your robot
 
 **Why it happens:** two very different mechanisms produce "stuck," and they call for opposite fixes:
 
-- **The band itself fails to optimize** (see [Common Failure Cases - Band snapping](failure-cases.md#band-snapping-band-breaking)) - a gap between two bubbles can't be closed because an obstacle sits between them, or a bubble's own position is found to be in collision. This throws `nav2_core::NoValidControl`, and "stuck" here means nav2's recovery behaviors are kicking in (or failing to), not that the controller is quietly doing nothing.
+- **The band itself fails to optimize** (see [Common Failure Cases - Band snapping](failure-cases.md#band-snapping-band-breaking)) - a gap between two bubbles can't be closed because an obstacle sits between them, a bubble's own position is found to be in collision, or the footprint collides somewhere along the band or on the way of the next command. This throws `nav2_core::NoValidControl`, and "stuck" here means nav2's recovery behaviors are kicking in (or failing to), not that the controller is quietly doing nothing.
 - **The band is valid, but the trajectory controller's speed limit collapses to near zero** - usually the [braking-distance limit](mathematics.md#braking-distance-speed-limit) triggering because `max_acceleration` is set higher than the robot can really achieve (so the limit *thinks* it has more stopping margin than it does, and nav2's actual low-level safety logic separately refuses to command that speed) or because bubble radii are legitimately small in a cluttered area and `max_acceleration` is honestly (correctly) small, capping speed hard.
 
 **Relevant parameters:** [`eband_min_relative_overlap`](parameters.md#eband_min_relative_overlap) (lower it, if bubbles are failing to connect in genuinely-passable space), [`max_acceleration`](parameters.md#max_acceleration), [`min_vel_lin`](parameters.md#max_vel_lin--min_vel_lin) (make sure it isn't fighting the braking-distance limit down near zero).
 
 **Expected tradeoffs:** lowering `eband_min_relative_overlap` to get through tight spaces makes the connectivity check weaker everywhere, not just where you need it - see [narrow corridors](#robot-cannot-pass-narrow-corridors) below for the more targeted fix.
+
+## Robot is slow in open space
+
+**Why it happens:** the speed follows the bubble radius, and in open space the radius is limited to what the costmap proves: `inflation_radius` minus the inscribed radius of the robot. For example, a robot with a radius of 0.22 m and an `inflation_radius` of 0.55 m reaches 0.46 of `max_vel_lin` with otherwise default settings in differential mode (computed, not measured). Before this limit, bubbles in open space were larger than proven, and the same robot reached 0.77.
+
+**Relevant parameters:** the `inflation_radius` of the local costmap's inflation layer (raise it), or in differential mode [`bubble_velocity_multiplier`](parameters.md) (raise it).
+
+**Expected tradeoffs:** a larger `inflation_radius` costs some CPU time in the costmap and makes the band keep more distance to obstacles. A higher `bubble_velocity_multiplier` also raises the speed close to obstacles.
 
 ## Robot cuts corners
 

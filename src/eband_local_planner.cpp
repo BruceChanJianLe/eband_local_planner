@@ -37,6 +37,13 @@
 
 #include <eband_local_planner/eband_local_planner.hpp>
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+#include <nav2_costmap_2d/footprint.hpp>
+#include <nav2_costmap_2d/inflation_layer.hpp>
+#include <nav2_util/line_iterator.hpp>
 
 namespace eband_local_planner{
 
@@ -101,8 +108,48 @@ namespace eband_local_planner{
     equilibrium_relative_overshoot_ = config.eband_equilibrium_relative_overshoot;
     significant_force_ = config.eband_significant_force_lower_bound;
 
-    // use this parameter if a different weight is supplied to the costmap in dyn reconfigure
+    // only used if the costmap has no inflation layer
     costmap_weight_ = config.costmap_weight;
+    updateInflationParameters();
+
+    // collision checks with the footprint
+    differential_drive_ = config.differential_drive;
+    rotation_correction_threshold_ = config.rotation_correction_threshold;
+    xy_goal_tolerance_ = config.xy_goal_tolerance;
+    control_period_ = config.ctrl_rate > 0.0 ? 1.0 / config.ctrl_rate : 0.1;
+    acc_max_trans_ = config.max_translational_acceleration;
+    acc_max_rot_ = config.max_rotational_acceleration;
+    unknown_is_blocked_ = !config.allow_unknown && costmap_ros_->getLayeredCostmap()->isTrackingUnknown();
+  }
+
+  void EBandPlanner::updateInflationParameters()
+  {
+    double factor = costmap_weight_;
+    double free_space_distance = std::numeric_limits<double>::infinity();
+
+    for(const auto& layer : *costmap_ros_->getLayeredCostmap()->getPlugins())
+    {
+      if(!std::dynamic_pointer_cast<nav2_costmap_2d::InflationLayer>(layer))
+        continue;
+
+      double layer_factor = 0.0;
+      if(costmap_ros_->get_parameter(layer->getName() + ".cost_scaling_factor", layer_factor) && layer_factor > 0.0)
+      {
+        factor = layer_factor;
+        if(factor != costmap_weight_)
+          RCLCPP_WARN_ONCE(logger_, "costmap_weight (%f) is ignored, using the cost_scaling_factor (%f) of the inflation layer",
+              costmap_weight_, factor);
+      }
+
+      double inflation_radius = 0.0;
+      if(costmap_ros_->get_parameter(layer->getName() + ".inflation_radius", inflation_radius))
+        free_space_distance = std::max(costmap_->getResolution(),
+            inflation_radius - costmap_ros_->getLayeredCostmap()->getInscribedRadius());
+      break;
+    }
+
+    cost_scaling_factor_ = factor;
+    free_space_distance_ = free_space_distance;
   }
 
   void EBandPlanner::setVisualization(std::shared_ptr<EBandVisualization> eband_visual)
@@ -144,7 +191,8 @@ namespace eband_local_planner{
 
     // convert frames in path into bubbles in band -> sets center of bubbles and calculates expansion
     RCLCPP_DEBUG(logger_, "Converting Plan to Band");
-    if(!convertPlanToBand(global_plan_, elastic_band_))
+    std::vector<Bubble> band;
+    if(!convertPlanToBand(global_plan_, band))
     {
       RCLCPP_WARN(logger_, "Conversion from plan to elastic band failed. Plan probably not collision free. Plan not set for optimization");
       // TODO try to do local repairs of band
@@ -154,12 +202,13 @@ namespace eband_local_planner{
 
     // close gaps and remove redundant bubbles
     RCLCPP_DEBUG(logger_, "Refining Band");
-    if(!refineBand(elastic_band_))
+    if(!refineBand(band))
     {
       RCLCPP_WARN(logger_, "Band is broken. Could not close gaps in converted path. Path not set. Global replanning needed");
       return false;
     }
 
+    elastic_band_ = band;
 
     RCLCPP_DEBUG(logger_, "Refinement done - Band set.");
     return true;
@@ -358,8 +407,10 @@ namespace eband_local_planner{
   }
 
 
-  bool EBandPlanner::optimizeBand()
+  bool EBandPlanner::optimizeBand(bool band_ends_at_goal)
   {
+    band_ends_at_goal_ = band_ends_at_goal;
+
     // check if plugin initialized
     if(!initialized_)
     {
@@ -459,13 +510,216 @@ namespace eband_local_planner{
       }
     }
 
+    // the size of the bubbles does not account for the shape of the robot -> check the footprint
+    if(isBandInCollision(tmp_band))
+    {
+      // the optimization might have moved the band too close to an obstacle -> try without it
+      if(isBandInCollision(band))
+      {
+        RCLCPP_DEBUG(logger_, "Footprint collides with an obstacle along the band.");
+        return false;
+      }
+      return true;
+    }
+
     // copy changes back to band
     band = tmp_band;
     return true;
   }
 
 
+  bool EBandPlanner::isCommandCollisionFree(const geometry_msgs::msg::Pose& robot_pose, const geometry_msgs::msg::Twist& command,
+      bool in_final_goal_turn)
+  {
+    const double vel_trans = std::hypot(command.linear.x, command.linear.y);
+    const double vel_rot = std::fabs(command.angular.z);
+    if(vel_trans < 1e-6 && vel_rot < 1e-6)
+      return true;
+
+    footprint_spec_ = costmap_ros_->getRobotFootprint();
+
+    // time to cover the distance of the next control period and of braking afterwards at the commanded velocity
+    double braking_time = 0.0;
+    if(acc_max_trans_ > 0.0)
+      braking_time = std::max(braking_time, 0.5 * vel_trans / acc_max_trans_);
+    if(acc_max_rot_ > 0.0)
+      braking_time = std::max(braking_time, 0.5 * vel_rot / acc_max_rot_);
+
+    geometry_msgs::msg::Pose2D pose2D;
+    PoseToPose2D(robot_pose, pose2D);
+
+    // the command leads to the next bubble and to a heading, beyond them the robot follows the band
+    const bool translates = vel_trans >= 1e-6;
+    double trans_time = translates ? std::numeric_limits<double>::infinity() : 0.0;
+    double rot_time = vel_rot > 0.0 ? std::numeric_limits<double>::infinity() : 0.0;
+    if(elastic_band_.size() > 1)
+    {
+      geometry_msgs::msg::Pose2D next, last;
+      PoseToPose2D(elastic_band_.at(1).center.pose, next);
+      PoseToPose2D(elastic_band_.back().center.pose, last);
+      const double diff_x = next.x - pose2D.x;
+      const double diff_y = next.y - pose2D.y;
+
+      if(translates)
+        trans_time = std::hypot(diff_x, diff_y) / vel_trans;
+
+      if(differential_drive_ && translates)
+        rot_time = trans_time;
+      else if(vel_rot > 0.0)
+      {
+        double target_theta = atan2(diff_y, diff_x);
+        if(differential_drive_ && in_final_goal_turn)
+          target_theta = last.theta;
+        else if(!differential_drive_ && std::hypot(last.x - pose2D.x, last.y - pose2D.y) <= rotation_correction_threshold_)
+          target_theta = next.theta;
+        const double diff_theta = target_theta - pose2D.theta;
+        rot_time = angles::normalize_angle_positive(command.angular.z > 0.0 ? diff_theta : -diff_theta) / vel_rot;
+      }
+    }
+    trans_time = std::max(control_period_, std::min(control_period_ + braking_time, trans_time));
+    rot_time = std::max(control_period_, std::min(control_period_ + braking_time, rot_time));
+    const double horizon = std::max(trans_time, rot_time);
+
+    // no part of the robot moves further than one cell per step
+    const double vel_max = vel_trans + vel_rot * getCircumscribedRadius(*costmap_ros_);
+    const int steps = std::max(1, (int) std::ceil(horizon * vel_max / costmap_->getResolution()));
+    const double dt = horizon / steps;
+
+    for(int i = 0; i < steps; i++)
+    {
+      const double dt_trans = std::max(0.0, std::min(dt, trans_time - i * dt));
+      const double dt_rot = std::max(0.0, std::min(dt, rot_time - i * dt));
+
+      const double theta = pose2D.theta + 0.5 * dt_rot * command.angular.z;
+      pose2D.x += dt_trans * (command.linear.x * cos(theta) - command.linear.y * sin(theta));
+      pose2D.y += dt_trans * (command.linear.x * sin(theta) + command.linear.y * cos(theta));
+      pose2D.theta += dt_rot * command.angular.z;
+
+      if(isPoseInCollision(pose2D.x, pose2D.y, pose2D.theta, true))
+        return false;
+    }
+
+    return true;
+  }
+
+
   // private methods
+
+  bool EBandPlanner::isPoseInCollision(double x, double y, double theta, bool outside_is_unknown)
+  {
+    const bool outside_is_blocked = outside_is_unknown && unknown_is_blocked_;
+    unsigned int cell_x, cell_y;
+
+    // the inflated cost at the center covers the inscribed circle
+    if(!costmap_->worldToMap(x, y, cell_x, cell_y))
+    {
+      if(outside_is_blocked)
+        return true;
+    }
+    else
+    {
+      const unsigned char cost = costmap_->getCost(cell_x, cell_y);
+      if(cost == nav2_costmap_2d::LETHAL_OBSTACLE || cost == nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE ||
+          (cost == nav2_costmap_2d::NO_INFORMATION && unknown_is_blocked_))
+        return true;
+    }
+
+    // which is all of a circular robot
+    if(costmap_ros_->getUseRadius() || footprint_spec_.size() < 3)
+      return false;
+
+    std::vector<geometry_msgs::msg::Point> footprint;
+    nav2_costmap_2d::transformFootprint(x, y, theta, footprint_spec_, footprint);
+
+    // Check cell by cell instead of with footprintCost(), which returns the highest cost of all edges: unknown space at
+    // one edge would hide an obstacle at another one, and a corner outside of the costmap could not be told from an obstacle.
+    const auto toCell = [this](double position, double origin) {
+        return static_cast<int>(std::floor((position - origin) / costmap_->getResolution()));
+      };
+    const int size_x = static_cast<int>(costmap_->getSizeInCellsX());
+    const int size_y = static_cast<int>(costmap_->getSizeInCellsY());
+    for(size_t i = 0; i < footprint.size(); i++)
+    {
+      const geometry_msgs::msg::Point& start = footprint[i];
+      const geometry_msgs::msg::Point& end = footprint[(i + 1) % footprint.size()];
+
+      for(nav2_util::LineIterator line(
+            toCell(start.x, costmap_->getOriginX()), toCell(start.y, costmap_->getOriginY()),
+            toCell(end.x, costmap_->getOriginX()), toCell(end.y, costmap_->getOriginY()));
+          line.isValid(); line.advance())
+      {
+        if(line.getX() < 0 || line.getY() < 0 || line.getX() >= size_x || line.getY() >= size_y)
+        {
+          if(outside_is_blocked)
+            return true;
+          continue;
+        }
+
+        const unsigned char cost = costmap_->getCost(line.getX(), line.getY());
+        if(cost == nav2_costmap_2d::LETHAL_OBSTACLE || (cost == nav2_costmap_2d::NO_INFORMATION && unknown_is_blocked_))
+          return true;
+      }
+    }
+
+    return false;
+  }
+
+
+  bool EBandPlanner::isBandInCollision(const std::vector<Bubble>& band)
+  {
+    if(costmap_ros_->getUseRadius())
+      return false;
+
+    footprint_spec_ = costmap_ros_->getRobotFootprint();
+
+    std::vector<geometry_msgs::msg::Pose2D> poses(band.size());
+    for(size_t i = 0; i < band.size(); i++)
+      PoseToPose2D(band[i].center.pose, poses[i]);
+    const geometry_msgs::msg::Pose2D& goal = poses.back();
+
+    // the only bubbles with a heading the robot certainly has or gets are the robot itself and the goal - some global
+    // planners do not set a heading for the poses in between
+    if(isPoseInCollision(poses.front().x, poses.front().y, poses.front().theta, false))
+      return true;
+    if(band_ends_at_goal_ && isPoseInCollision(goal.x, goal.y, goal.theta, false))
+      return true;
+
+    for(size_t i = 0; i + 1 < poses.size(); i++)
+    {
+      const double diff_x = poses[i + 1].x - poses[i].x;
+      const double diff_y = poses[i + 1].y - poses[i].y;
+      const double diff_theta = angles::shortest_angular_distance(poses[i].theta, poses[i + 1].theta);
+      const double length = std::hypot(diff_x, diff_y);
+      if(length <= tiny_bubble_distance_)
+        continue;
+
+      const double heading = atan2(diff_y, diff_x);
+      const int steps = std::max(1, (int) std::ceil(length / costmap_->getResolution()));
+      for(int j = 0; j <= steps; j++)
+      {
+        const double ratio = ((double) j) / steps;
+        const double x = poses[i].x + ratio * diff_x;
+        const double y = poses[i].y + ratio * diff_y;
+        double theta = heading;
+
+        if(band_ends_at_goal_)
+        {
+          // close to the goal the controller no longer turns the robot into the direction of travel
+          const double goal_distance = std::hypot(goal.x - x, goal.y - y);
+          if(!differential_drive_ && goal_distance <= rotation_correction_threshold_)
+            theta = poses[i].theta + ratio * diff_theta;
+          else if(goal_distance <= xy_goal_tolerance_)
+            continue;
+        }
+
+        if(isPoseInCollision(x, y, theta, false))
+          return true;
+      }
+    }
+
+    return false;
+  }
+
 
   bool EBandPlanner::refineBand(std::vector<Bubble>& band)
   {
@@ -1787,13 +2041,14 @@ namespace eband_local_planner{
 
     unsigned int cell_x, cell_y;
     unsigned char disc_cost;
-    double weight = costmap_weight_;
+    double weight = cost_scaling_factor_;
 
     // read distance to nearest obstacle directly from costmap
     // (does not take into account shape and kinematic properties)
     // get cell for coordinates of bubble center
     if(!costmap_->worldToMap(center_pose.position.x, center_pose.position.y, cell_x, cell_y)) {
-      // probably at the edge of the costmap - this value should be recovered soon
+      // outside of the costmap, which the global plan normally leaves - not blocked even if unknown space is,
+      // this value should be recovered soon as the costmap moves with the robot
       disc_cost = 1;
     } else {
       // get cost for this cell
@@ -1820,14 +2075,17 @@ namespace eband_local_planner{
     }	else if (disc_cost == nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE) {
       // footprint is definitely inside an obstacle - still bad
       distance = 0.0;
+    } else if (disc_cost == nav2_costmap_2d::NO_INFORMATION && unknown_is_blocked_) {
+      // there might be an obstacle
+      distance = 0.0;
     } else {
       if (disc_cost == 0) { // freespace, no estimate of distance
         disc_cost = 1; // lowest non freespace cost
-      } else if (disc_cost == 255) { // unknown space, we should never be here
+      } else if (disc_cost == nav2_costmap_2d::NO_INFORMATION) { // unknown space, treated as freespace
         disc_cost = 1;
       }
       double factor = ((double) disc_cost) / (nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE - 1);
-      distance = -log(factor) / weight;
+      distance = std::min(-log(factor) / weight, free_space_distance_);
     }
 
     return true;

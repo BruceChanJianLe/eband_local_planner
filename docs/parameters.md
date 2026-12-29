@@ -1,6 +1,6 @@
 # Parameter Reference
 
-Every parameter lives in the `EBandConfig` struct (`conversions_and_types.hpp:77-115`), is declared with its default in `EBandPlannerROS::loadParameters()` (`eband_local_planner_ros.cpp:102-158`), and can be changed at runtime via `ros2 param set` (all of them are wired into `dynamicParametersCallback`). They're grouped below the same way the underlying control law groups them, not alphabetically - read a group together and the parameters make more sense as a set.
+Every parameter lives in the `EBandConfig` struct (`conversions_and_types.hpp:77-116`), is declared with its default in `EBandPlannerROS::loadParameters()` (`eband_local_planner_ros.cpp:102-159`), and can be changed at runtime via `ros2 param set` (all of them are wired into `dynamicParametersCallback`). They're grouped below the same way the underlying control law groups them, not alphabetically - read a group together and the parameters make more sense as a set.
 
 Each entry follows the same template: **what it is**, **default**, **source**, **what it means mathematically**, **what it does to robot behavior in practice**, **a realistic range**, and **the mistake people actually make with it**.
 
@@ -81,12 +81,14 @@ These only matter when `differential_drive: false` (see [`EBandTrajectoryCtrl` -
 
     **Recommended range:** 0.3 - 1.5. Think of this as tuning "how much like a heavy vs. light physical object should the control response feel."
 
-??? note "`max_translational_acceleration` / `max_rotational_acceleration` - defaults `0.5` / `1.5`"
-    **Math meaning:** hard clamps on the virtual-mass acceleration law's output, independent of `max_acceleration` (below, which is used for a different purpose - the braking-distance speed limit).
+??? note "`max_translational_acceleration` / `max_rotational_acceleration` - defaults `0.5` / `1.5` - `getTwist()`, `isCommandCollisionFree()`"
+    **Math meaning:** in holonomic mode, hard clamps on the virtual-mass acceleration law's output, independent of `max_acceleration` (below, which is used for a different purpose - the braking-distance speed limit).
 
-    **Practical effect:** these are what actually prevent the holonomic control law from commanding an unrealistically sharp acceleration change in one control cycle, regardless of how aggressive `k_prop`/`k_damp`/`virtual_mass` are set.
+    **Practical effect:** these are what actually prevent the holonomic control law from commanding an unrealistically sharp acceleration change in one control cycle, regardless of how aggressive `k_prop`/`k_damp`/`virtual_mass` are set. In **both** control modes they are also the deceleration assumed when a command is [checked with the footprint](implementation/eband-planner.md#footprint-checks): lower values mean a longer braking distance, so obstacles are noticed earlier.
 
     **Recommended range:** match your robot's real safe acceleration limits (in m/s² and rad/s² respectively).
+
+    **Common mistake:** leaving these at values the base cannot reach because "they only matter in holonomic mode" - the check then assumes a shorter braking distance than the robot really has.
 
 <a id="ctrl_rate"></a>
 ??? note "`ctrl_rate` - default `10.0` Hz - `getTwist()` (`ctrl_freq_`)"
@@ -121,7 +123,7 @@ These only matter when `differential_drive: false` (see [`EBandTrajectoryCtrl` -
 
     **Practical effect:** directly controls how strongly bubble size (i.e. local free space) throttles speed - a larger value lets the robot drive close to `max_vel_lin` even in moderately-sized bubbles; a smaller value keeps speed conservatively tied to how much open space is actually verified around the robot.
 
-    **Recommended range:** 1.0 - 3.0. See [Tuning Guide - robot deviates or crawls in open space](tuning-guide.md).
+    **Recommended range:** 1.0 - 3.0. The radius in open space is limited by the `inflation_radius` of the costmap, so raise this value (or `inflation_radius`) if the robot stays below `max_vel_lin` there. See [Tuning Guide - robot is slow in open space](tuning-guide.md#robot-is-slow-in-open-space).
 
 ??? note "`rotation_threshold_multiplier` - default `1.0` - `getTwistDifferentialDrive()`"
     **Math meaning:** scales the angular-error threshold (derived from the next bubble's radius and distance) above which the robot switches from forward-driving to in-place rotation.
@@ -211,20 +213,30 @@ These control [`EBandPlanner`](implementation/eband-planner.md) directly - the s
     **Recommended range:** 0.05 - 0.3, roughly scaled with your force gains.
 
 <a id="costmap_weight"></a>
-??? note "`costmap_weight` - default `10.0` - `calcObstacleKinematicDistance()`"
-    **Math meaning:** $\gamma$, the assumed exponential decay rate used to invert costmap cost back into a metric distance - see [Bubbles & the Bubble Chain](algorithm/bubbles.md#where-the-radius-comes-from) and [Mathematical Explanation - Bubble expansion](mathematics.md#bubble-expansion).
+??? note "`costmap_weight` - default `10.0` - `updateInflationParameters()`"
+    **Math meaning:** a fallback for $\gamma$, the exponential decay rate used to invert costmap cost back into a metric distance - see [Bubbles & the Bubble Chain](algorithm/bubbles.md#where-the-radius-comes-from) and [Mathematical Explanation - Bubble expansion](mathematics.md#bubble-expansion).
 
-    **Practical effect:** this is the parameter most likely to be silently "wrong" without any obvious symptom, because it needs to match your **inflation layer's `cost_scaling_factor`**, a completely separate parameter living in your costmap configuration, not this plugin's. If they don't match, bubble radii are still qualitatively sensible (small near obstacles, large in the open) but not numerically accurate distances - which subtly biases both the external-force gradient and the adaptive step size.
+    **Practical effect:** none if the local costmap has an inflation layer, which is the normal case: $\gamma$ is then the layer's own `cost_scaling_factor`, read before each plan and command, so it also follows changes at runtime. A warning is printed once if `costmap_weight` has a different value and is ignored. It is only used for a costmap without an inflation layer.
 
-    **Recommended range:** set equal to your local costmap's inflation layer `cost_scaling_factor`, not tuned independently.
+    **Recommended range:** leave it at the default, unless something other than the inflation layer writes graded costs into your local costmap. Then set it to the decay rate of those costs.
 
-    **Common mistake:** tuning this in isolation to "fix" band behavior near obstacles, when the actual fix is to check it against the inflation layer's `cost_scaling_factor` first.
+    **Common mistake:** tuning this to "fix" band behavior near obstacles. Tune `cost_scaling_factor` and `inflation_radius` of the inflation layer instead.
+
+<a id="allow_unknown"></a>
+??? note "`allow_unknown` - default `false` - `setParameters()` (`unknown_is_blocked_`)"
+    **Math meaning:** the bubble radius in a cell without information (`NO_INFORMATION`): $r = 0$, like an obstacle, with `false`; the free-space radius with `true`.
+
+    **Practical effect:** by default, a plan through unknown space inside the local costmap is refused, and no command moves the footprint into unknown space. The space outside of the local costmap may be part of the plan in both cases, because the global plan normally leaves the window, but by default no command moves the robot into it. Without effect if the costmap does not track unknown space (`track_unknown_space`).
+
+    **Recommended range:** `false`. Use `true` only if unknown cells are known to be harmless in your setup, for example blind spots of the sensors close to the robot.
+
+    **Common mistake:** enabling `track_unknown_space` in a costmap which never clears the cells under or next to the robot, and then wondering why every plan is refused.
 
 <a id="max_acceleration"></a>
 ??? note "`max_acceleration` - default `0.5` m/s² - `getBubbleTargetVel()`"
     **Math meaning:** $a_{\max}$ in the [braking-distance speed limit](mathematics.md#braking-distance-speed-limit) $v_{\max} = \sqrt{2 r a_{\max}}$.
 
-    **Practical effect:** this is a *different* acceleration bound from `max_translational_acceleration` - it's specifically the deceleration assumption used to compute how fast the robot is allowed to go given the free space (bubble radius) ahead of it, used by **both** control modes (unlike `max_translational_acceleration`, which is holonomic-only).
+    **Practical effect:** this is a *different* acceleration bound from `max_translational_acceleration` - it's specifically the deceleration assumption used to compute how fast the robot is allowed to go given the free space (bubble radius) ahead of it, used by **both** control modes (`max_translational_acceleration` limits the acceleration in holonomic mode only).
 
     **Recommended range:** set to your robot's real, honest maximum deceleration capability - overestimating this is a direct way to make the robot approach narrow bubbles too fast to actually stop in time.
 
@@ -236,9 +248,5 @@ These control [`EBandPlanner`](implementation/eband-planner.md) directly - the s
     **Practical effect:** purely cosmetic - doesn't affect planning or control at all. Too short and markers can visibly flicker between publish cycles at low `ctrl_rate`; too long and stale bubble positions can linger on screen after the band has already moved on.
 
     **Recommended range:** 1.5-2x your actual publish period (i.e. roughly `1.5/ctrl_rate` to `2/ctrl_rate` seconds) is enough to avoid flicker without excessive staleness.
-
-## Two parameters you'll find in the header but not above
-
-`footprint_spec_` (a private member of `EBandPlanner`, not a ROS parameter) is populated once from the costmap's footprint but never read again anywhere in the class - every actual shape computation goes through `getCircumscribedRadius()` instead. It's dead data, not a tunable, and not something you can set via `ros2 param set`. See [Implementation Walkthrough - Known dead code](implementation/eband-planner.md#known-dead-code) if you're curious why it's still there.
 
 Next: [Tuning Guide](tuning-guide.md) - the same parameters above, but organized by *symptom* instead of by struct field.

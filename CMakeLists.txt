@@ -77,6 +77,16 @@ install(FILES elp_plugin.xml
   DESTINATION share/${PROJECT_NAME}
 )
 
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  # the test brings its own main() to start and stop rclcpp
+  ament_add_gtest(test_eband_local_planner test/test_eband_local_planner.cpp
+    TIMEOUT 180
+  )
+  target_link_libraries(test_eband_local_planner ${PROJECT_NAME})
+  ament_target_dependencies(test_eband_local_planner ${dependencies})
+endif()
+
 ament_export_include_directories(include/${PROJECT_NAME})
 ament_export_libraries(${PROJECT_NAME})
 ament_export_dependencies(${dependencies})

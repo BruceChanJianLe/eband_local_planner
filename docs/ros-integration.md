@@ -34,7 +34,8 @@ The global plan is handed over **once** per navigation goal (or whenever the beh
 `eband_local_planner` only ever looks at the **local costmap** (`costmap_ros_`, injected at `configure()` time) - never the global one directly. The local costmap is what supplies:
 
 - bubble expansions, via `calcObstacleKinematicDistance()` reading costmap cost cells (see [Bubbles & the Bubble Chain](algorithm/bubbles.md)),
-- the robot's footprint, via `costmap_ros_->getRobotFootprint()` → `getCircumscribedRadius()`,
+- the robot's footprint, via `costmap_ros_->getRobotFootprint()` → `getCircumscribedRadius()` and the [footprint checks](implementation/eband-planner.md#footprint-checks),
+- `cost_scaling_factor` and `inflation_radius` of its inflation layer, to convert costs to distances,
 - the window size for the moving-window plan transform (`dist_threshold` = half the local costmap's physical size, in [`transformGlobalPlan`](implementation/ros-wrapper.md#the-moving-window-plan-transform)).
 
 Because the local costmap updates continuously and asynchronously (new sensor data arriving on its own thread), every read of it is protected by the costmap's own mutex - see [Implementation Walkthrough - costmap locking](implementation/ros-wrapper.md#costmap-locking-one-more-time). This is a ROS2/nav2-specific concern: the equivalent ROS1 `move_base` costmap updates ran on the same single-threaded callback queue as the planner itself, so no explicit locking was needed there.
