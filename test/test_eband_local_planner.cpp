@@ -35,6 +35,9 @@ constexpr int MAP_SIZE = 6;
 constexpr double RESOLUTION = 0.05;
 constexpr double PERIOD = 0.1;  // matches the default ctrl_rate
 
+// 1.0 m long, 0.4 m wide
+const char LONG_FOOTPRINT[] = "[[0.5, 0.2], [0.5, -0.2], [-0.5, -0.2], [-0.5, 0.2]]";
+
 struct Pose
 {
   double x, y, yaw;
@@ -199,6 +202,54 @@ protected:
       {robot_.x + PERIOD * (velocity_.linear.x * cos(yaw) - velocity_.linear.y * sin(yaw)),
         robot_.y + PERIOD * (velocity_.linear.x * sin(yaw) + velocity_.linear.y * cos(yaw)),
         robot_.yaw + PERIOD * velocity_.angular.z});
+  }
+
+  // is an obstacle cell inside the rectangle of LONG_FOOTPRINT? - independent of the planner
+  bool longRobotHitsObstacle() const
+  {
+    auto * costmap = costmap_ros_->getCostmap();
+    for (unsigned int i = 0; i < costmap->getSizeInCellsX(); ++i) {
+      for (unsigned int j = 0; j < costmap->getSizeInCellsY(); ++j) {
+        if (costmap->getCost(i, j) != nav2_costmap_2d::LETHAL_OBSTACLE) {
+          continue;
+        }
+        double x, y;
+        costmap->mapToWorld(i, j, x, y);
+        const double dx = x - robot_.x, dy = y - robot_.y;
+        const double along = dx * cos(robot_.yaw) + dy * sin(robot_.yaw);
+        const double across = -dx * sin(robot_.yaw) + dy * cos(robot_.yaw);
+        if (std::fabs(along) < 0.5 && std::fabs(across) < 0.2) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // drive until the planner refuses to go on, true if it did
+  bool drivesUntilRefusal()
+  {
+    for (int i = 0; i < 200; ++i) {
+      try {
+        step();
+      } catch (const nav2_core::PlannerException &) {
+        return true;
+      }
+      EXPECT_FALSE(longRobotHitsObstacle()) <<
+        "hit at " << robot_.x << ", " << robot_.y << ", " << robot_.yaw;
+      if (HasFailure()) {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  void drivesTo(const Pose & goal)
+  {
+    for (int i = 0; i < 400 && distanceTo(goal) > 0.1; ++i) {
+      ASSERT_NO_THROW(step()) << "at " << robot_.x << ", " << robot_.y << ", " << robot_.yaw;
+    }
+    EXPECT_LE(distanceTo(goal), 0.1);
   }
 
   double distanceTo(const Pose & pose) const
@@ -372,6 +423,166 @@ TEST_F(EBandUnknownTest, planMayLeaveTheCostmap)
   moveRobot({4.0, 3.0, 0.0});
   EXPECT_NO_THROW(planner_->setPlan(line(robot_, {9.0, 3.0, 0.0}, 0.0)));
   EXPECT_NO_THROW(compute());
+}
+
+// ---- footprint ----
+
+TEST_P(EBandDriveTest, longRobotDoesNotDriveIntoWallWithItsFront)
+{
+  World world;
+  world.footprint = LONG_FOOTPRINT;
+  createPlanner(world, GetParam());
+  fill(3.4, 0.0, 3.6, MAP_SIZE, nav2_costmap_2d::LETHAL_OBSTACLE);
+  inflate();
+  moveRobot({1.5, 3.0, 0.0});
+  // the centre of the robot fits at the goal, its front does not
+  planner_->setPlan(line(robot_, {3.0, 3.0, 0.0}, 0.0));
+  EXPECT_TRUE(drivesUntilRefusal());
+}
+
+TEST_P(EBandDriveTest, longRobotDoesNotTurnItsCornerIntoPost)
+{
+  World world;
+  world.footprint = LONG_FOOTPRINT;
+  createPlanner(world, GetParam());
+  // free at the current heading and at the heading of the plan, but not in between
+  fill(2.42, 3.32, 2.48, 3.38, nav2_costmap_2d::LETHAL_OBSTACLE);
+  inflate();
+  moveRobot({2.0, 3.0, 0.0});
+  planner_->setPlan(line(robot_, {2.0, 5.0, M_PI_2}, M_PI_2));
+  EXPECT_TRUE(drivesUntilRefusal());
+}
+
+TEST_F(EBandTest, commandIsCheckedWithTheFootprintOnTheWay)
+{
+  World world;
+  world.footprint = LONG_FOOTPRINT;
+  createCostmap(world);
+  // next to the front left corner of the robot, which does not touch it yet
+  fill(2.42, 3.32, 2.48, 3.38, nav2_costmap_2d::LETHAL_OBSTACLE);
+  inflate();
+  EBandPlanner band_planner;
+  band_planner.initialize(node_, costmap_ros_);
+  band_planner.setParameters(EBandConfig{});
+  const auto pose = toMsg({2.0, 3.0, 0.0}).pose;
+
+  geometry_msgs::msg::Twist command;
+  EXPECT_TRUE(band_planner.isCommandCollisionFree(pose, command));
+  command.angular.z = 1.0;
+  EXPECT_FALSE(band_planner.isCommandCollisionFree(pose, command));
+  command.angular.z = -1.0;
+  EXPECT_TRUE(band_planner.isCommandCollisionFree(pose, command));
+
+  command.angular.z = 0.0;
+  command.linear.y = 1.5;
+  EXPECT_FALSE(band_planner.isCommandCollisionFree(pose, command));
+  command.linear.y = -1.5;
+  EXPECT_TRUE(band_planner.isCommandCollisionFree(pose, command));
+}
+
+TEST_P(EBandDriveTest, longRobotDoesNotPlanToGoalYawInCollision)
+{
+  World world;
+  world.footprint = LONG_FOOTPRINT;
+  createPlanner(world, GetParam());
+  fill(0.0, 3.4, MAP_SIZE, 3.6, nav2_costmap_2d::LETHAL_OBSTACLE);
+  inflate();
+  moveRobot({2.0, 3.0, 0.0});
+  planner_->setPlan(line(robot_, {4.0, 3.0, M_PI_2}, 0.0));
+  EXPECT_THROW(compute(), nav2_core::PlannerException);
+}
+
+TEST_P(EBandDriveTest, longRobotPassesCorridorWithPlanWithoutHeadings)
+{
+  // NavFn leaves the heading of all poses but the last at zero
+  World world;
+  world.footprint = LONG_FOOTPRINT;
+  createPlanner(world, GetParam());
+  fill(0.0, 0.0, 2.55, MAP_SIZE, nav2_costmap_2d::LETHAL_OBSTACLE);
+  fill(3.45, 0.0, MAP_SIZE, MAP_SIZE, nav2_costmap_2d::LETHAL_OBSTACLE);
+  inflate();
+  const Pose goal{3.0, 5.0, M_PI_2};
+  moveRobot({3.0, 1.0, M_PI_2});
+  planner_->setPlan(line(robot_, goal, 0.0));
+  drivesTo(goal);
+}
+
+TEST_F(EBandTest, longHolonomicRobotMovesSidewaysToWall)
+{
+  World world;
+  world.footprint = LONG_FOOTPRINT;
+  createPlanner(world, false);
+  fill(0.0, 3.7, MAP_SIZE, 3.9, nav2_costmap_2d::LETHAL_OBSTACLE);
+  inflate();
+  const Pose goal{3.0, 3.4, 0.0};
+  moveRobot({3.0, 3.0, 0.0});
+  planner_->setPlan(line(robot_, goal, 0.0));
+  drivesTo(goal);
+}
+
+TEST_P(EBandDriveTest, commandIntoUnknownSpaceIsRefused)
+{
+  // only the front of the robot reaches the unknown space
+  for (const bool allow_unknown : {false, true}) {
+    World world;
+    world.footprint = LONG_FOOTPRINT;
+    world.track_unknown = true;
+    createPlanner(world, GetParam(), {rclcpp::Parameter("eband.allow_unknown", allow_unknown)});
+    fill(3.4, 0.0, MAP_SIZE, MAP_SIZE, nav2_costmap_2d::NO_INFORMATION);
+    moveRobot({2.0, 3.0, 0.0});
+    planner_->setPlan(line(robot_, {3.0, 3.0, 0.0}, 0.0));
+    EXPECT_EQ(drivesUntilRefusal(), !allow_unknown);
+    TearDown();
+  }
+}
+
+TEST_P(EBandDriveTest, obstacleBehindUnknownSpaceIsSeen)
+{
+  World world;
+  world.footprint = LONG_FOOTPRINT;
+  world.track_unknown = true;
+  createPlanner(world, GetParam(), {rclcpp::Parameter("eband.allow_unknown", true)});
+  fill(3.4, 0.0, 3.6, MAP_SIZE, nav2_costmap_2d::LETHAL_OBSTACLE);
+  inflate();
+  fill(0.0, 3.1, MAP_SIZE, 3.3, nav2_costmap_2d::NO_INFORMATION);
+  moveRobot({1.5, 3.0, 0.0});
+  planner_->setPlan(line(robot_, {3.0, 3.0, 0.0}, 0.0));
+  EXPECT_TRUE(drivesUntilRefusal());
+}
+
+TEST_P(EBandDriveTest, robotStopsAtTheEdgeOfTheCostmap)
+{
+  for (const bool track_unknown : {true, false}) {
+    World world;
+    world.footprint = LONG_FOOTPRINT;
+    world.track_unknown = track_unknown;
+    createPlanner(world, GetParam());
+    moveRobot({5.0, 3.0, 0.0});
+    planner_->setPlan(line(robot_, {5.8, 3.0, 0.0}, 0.0));
+    EXPECT_EQ(drivesUntilRefusal(), track_unknown);
+    if (track_unknown) {
+      EXPECT_LE(robot_.x + 0.5, MAP_SIZE);
+    }
+    TearDown();
+  }
+}
+
+TEST_F(EBandTest, holonomicRobotStartsSlowlyAfterRefusal)
+{
+  World world;
+  world.footprint = LONG_FOOTPRINT;
+  createPlanner(world, false);
+  fill(3.0, 0.0, 3.2, MAP_SIZE, nav2_costmap_2d::LETHAL_OBSTACLE);
+  inflate();
+  moveRobot({2.44, 3.0, 0.0});
+  planner_->setPlan(line(robot_, {2.6, 3.0, 0.0}, 0.0));
+  for (int i = 0; i < 20; ++i) {
+    EXPECT_THROW(compute(), nav2_core::PlannerException);
+  }
+  // the robot stood still all the time
+  fill(0.0, 0.0, MAP_SIZE, MAP_SIZE, nav2_costmap_2d::FREE_SPACE);
+  planner_->setPlan(line(robot_, {4.5, 3.0, 0.0}, 0.0));
+  EXPECT_LE(compute().linear.x, 0.1 + 1e-6);
 }
 
 }  // namespace

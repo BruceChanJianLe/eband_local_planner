@@ -33,6 +33,14 @@ All parameters can be changed at runtime via `ros2 param set` (replaces the
 ROS1 dynamic_reconfigure server). `setSpeedLimit` requests from nav2 (e.g.
 speed-limit costmap filters) are honored by scaling `max_vel_lin`/`max_vel_th`.
 
+Obstacles are checked with the full footprint of the costmap, along the elastic
+band and for each velocity command before it is sent. The command is simulated
+for one control period plus the braking distance, which is calculated from
+`max_translational_acceleration` and `max_rotational_acceleration`. If the robot
+would collide, the controller throws a `nav2_core::PlannerException`, so nav2
+stops the robot. A robot which is configured with `robot_radius` is checked with
+the inflated cost at its center.
+
 Published topics (relative to the controller server):
 
 * `eband/global_plan` (`nav_msgs/Path`) - the refined elastic-band plan
@@ -55,8 +63,8 @@ Parameters
 | `ctrl_rate` | 10.0 | rate at which the controller is called (renamed from ROS1 `Ctrl_Rate`) |
 | `max_acceleration` | 0.5 | acceleration bound (holonomic mode) |
 | `virtual_mass` | 0.75 | virtual mass of the simulated dynamic system |
-| `max_translational_acceleration` | 0.5 | translational acceleration bound |
-| `max_rotational_acceleration` | 1.5 | rotational acceleration bound |
+| `max_translational_acceleration` | 0.5 | translational acceleration bound (holonomic mode), and deceleration assumed when a command is checked for collisions (both modes) |
+| `max_rotational_acceleration` | 1.5 | rotational acceleration bound (holonomic mode), and deceleration assumed when a command is checked for collisions (both modes) |
 | `rotation_correction_threshold` | 0.5 | distance to goal above which heading correction is applied |
 | `differential_drive` | true | use the differential-drive control mode |
 | `bubble_velocity_multiplier` | 2.0 | scales the velocity allowed by the bubble expansion |
@@ -72,7 +80,7 @@ Parameters
 | `eband_equilibrium_relative_overshoot` | 0.75 | overshoot ratio treated as significant |
 | `eband_significant_force_lower_bound` | 0.15 | force magnitude below which forces are ignored |
 | `costmap_weight` | 10.0 | only used if the costmap has no inflation layer: weight used to invert costmap cost into a metric distance. Otherwise the `cost_scaling_factor` of the inflation layer is used, also when it changes at runtime |
-| `allow_unknown` | false | treat unknown space inside the costmap as free instead of blocked. Without effect if the costmap does not track unknown space (`track_unknown_space`) |
+| `allow_unknown` | false | treat unknown space inside the costmap as free instead of blocked. The space outside of the costmap may be part of the plan in both cases, but by default no command moves the robot into it. Without effect if the costmap does not track unknown space (`track_unknown_space`) |
 | `marker_lifetime` | 0.5 | lifetime of the RViz markers |
 
 Changes with respect to the ROS1 version

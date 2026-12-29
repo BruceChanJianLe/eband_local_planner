@@ -66,6 +66,7 @@
 
 // costmap & geometry
 #include <nav2_costmap_2d/costmap_2d_ros.hpp>
+#include <nav2_costmap_2d/footprint_collision_checker.hpp>
 
 namespace eband_local_planner{
 
@@ -143,9 +144,10 @@ namespace eband_local_planner{
 
       /**
        * @brief cycles over the elastic band set before and optimizes it locally by minimizing an energy-function
+       * @param band_ends_at_goal true if the last bubble is the goal and not just the end of the local window
        * @return true if band is valid
        */
-      bool optimizeBand();
+      bool optimizeBand(bool band_ends_at_goal);
 
       /**
        * @brief cycles over the elastic band checks it for validity and optimizes it locally by minimizing an energy-function
@@ -153,6 +155,15 @@ namespace eband_local_planner{
        * @return true if band is valid
        */
       bool optimizeBand(std::vector<Bubble>& band);
+
+      /**
+       * @brief Simulates a velocity command and checks the footprint on the way. Looks ahead for one control period plus
+       * the distance needed to brake, but not further than the next bubble, as the band is checked on its own.
+       * @param robot_pose current pose of the robot in the frame of the costmap
+       * @param command velocity command in the frame of the robot
+       * @return true if the robot does not collide
+       */
+      bool isCommandCollisionFree(const geometry_msgs::msg::Pose& robot_pose, const geometry_msgs::msg::Twist& command);
 
     private:
       // pointer to external objects (do NOT delete object)
@@ -174,6 +185,11 @@ namespace eband_local_planner{
       double significant_force_; ///@brief lower bound for absolute value of force below which it is treated as insignificant (no recursive approximation)
       double costmap_weight_; ///<@brief scaling factor which is used if the costmap has no inflation layer
       double cost_scaling_factor_; ///<@brief scaling factor in use to convert costs to distances
+      bool differential_drive_; ///<@brief the robot always faces its direction of travel
+      double rotation_correction_threshold_; ///<@brief distance to the goal below which a holonomic robot takes the heading of the bubbles
+      double xy_goal_tolerance_; ///<@brief distance to the goal below which the robot only turns to the heading of the goal
+      double control_period_; ///<@brief time between two commands
+      double acc_max_trans_, acc_max_rot_; ///<@brief accelerations used to calculate the braking distance
       bool unknown_is_blocked_; ///<@brief treat unknown space as obstacle - never set if the costmap does not track unknown space
 
       // pointer to locally created objects (delete - except for smart-ptrs:)
@@ -181,15 +197,36 @@ namespace eband_local_planner{
 
       // flags
       bool initialized_, visualization_;
+      bool band_ends_at_goal_{false}; ///<@brief the last bubble is the goal and not just the end of the local window
 
       // data
       std::vector<geometry_msgs::msg::Point> footprint_spec_; // specification of robot footprint as vector of corner points
       nav2_costmap_2d::Costmap2D* costmap_; // pointer to underlying costmap
+      nav2_costmap_2d::FootprintCollisionChecker<nav2_costmap_2d::Costmap2D*> collision_checker_;
       std::vector<geometry_msgs::msg::PoseStamped> global_plan_; // copy of the plan that shall be optimized
       std::vector<Bubble> elastic_band_;
 
 
       // methods
+
+      // collision checks with the full footprint
+
+      /**
+       * @brief Checks the robot at a pose, with its footprint or - if it is circular - with the inflated cost at its center
+       * @param x, y, theta pose of the robot
+       * @param outside_is_unknown treat the space outside of the costmap like unknown space, otherwise as free
+       * @return true if the robot collides
+       */
+      bool isPoseInCollision(double x, double y, double theta, bool outside_is_unknown);
+
+
+      /**
+       * @brief Moves the footprint along the band with the heading the controller will give to the robot
+       * @param band which shall be checked
+       * @return true if the robot collides somewhere. Always false for a circular robot, for which the size of the bubbles is sufficient.
+       */
+      bool isBandInCollision(const std::vector<Bubble>& band);
+
 
       // band refinement (filling of gaps & removing redundant bubbles)
 

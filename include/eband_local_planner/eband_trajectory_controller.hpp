@@ -116,6 +116,11 @@ namespace eband_local_planner{
       bool setVelocity(const geometry_msgs::msg::Twist& velocity);
 
       /**
+       * @brief Forgets the last command, as the robot was stopped instead of executing it
+       */
+      void resetVelocity();
+
+      /**
        * @brief calculates a twist feedforward command from the current band
        * @param refernce to the twist cmd
        */
