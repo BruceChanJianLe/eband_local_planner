@@ -1,6 +1,6 @@
 # Parameter Reference
 
-Every parameter lives in the `EBandConfig` struct (`conversions_and_types.hpp:77-116`), is declared with its default in `EBandPlannerROS::loadParameters()` (`eband_local_planner_ros.cpp:102-159`), and can be changed at runtime via `ros2 param set` (all of them are wired into `dynamicParametersCallback`). They're grouped below the same way the underlying control law groups them, not alphabetically - read a group together and the parameters make more sense as a set.
+Every parameter lives in the `EBandConfig` struct (`conversions_and_types.hpp:77-118`), is declared with its default in `EBandPlannerROS::loadParameters()` (`eband_local_planner_ros.cpp:102-161`), and can be changed at runtime via `ros2 param set` (all of them are wired into `dynamicParametersCallback`). They're grouped below the same way the underlying control law groups them, not alphabetically - read a group together and the parameters make more sense as a set.
 
 Each entry follows the same template: **what it is**, **default**, **source**, **what it means mathematically**, **what it does to robot behavior in practice**, **a realistic range**, and **the mistake people actually make with it**.
 
@@ -181,6 +181,26 @@ These control [`EBandPlanner`](implementation/eband-planner.md) directly - the s
     **Practical effect:** the "how strongly does the band avoid obstacles" knob. Too high relative to `eband_internal_force_gain` and the band hugs the *far* side of every corridor/doorway away from the nearest wall, sometimes overshooting into the opposite wall; too low and the band cuts corners or drifts uncomfortably close to obstacles.
 
     **Recommended range:** 1.0 - 4.0. See [Tuning Guide - robot hugs walls](tuning-guide.md#robot-hugs-walls) and the [Obstacle Repulsion playground](playground/obstacle-repulsion.md).
+
+<a id="eband_obstacle_clearance"></a>
+??? note "`eband_obstacle_clearance` - default `0.0` m (off) - `calcExternalForces()`"
+    **Math meaning:** $c$ in the factor $\max(0, 1 - r/c)$ on the external force, where $r$ is the bubble radius: the distance from the obstacle to the *inscribed circle* of the robot, not to its center. The push is zero from $c$ on and grows steadily to its full strength at contact. With `0.0` the factor is always one.
+
+    **Practical effect:** obstacles further away than this no longer move the band. Use it together with `eband_plan_force_gain` to stay on the global plan, see [Tuning Guide - robot deviates from global path](tuning-guide.md#robot-deviates-from-global-path).
+
+    **Recommended range:** at least twice the difference between the circumscribed and the inscribed radius of the robot, because the bubbles do not know its corners. For example 0.3 for a robot of 0.38 m x 0.49 m.
+
+    **Common mistake:** a clearance larger than what the costmap can show, which is the smaller one of `inflation_radius` minus the inscribed radius and $\ln(252)$ / `cost_scaling_factor`. The push then does not reach zero in free space next to the inflated area. A warning is printed when the parameters are set.
+
+<a id="eband_plan_force_gain"></a>
+??? note "`eband_plan_force_gain` - default `0.0` (off) - `addPlanForce()`"
+    **Math meaning:** $k_p$ in a force of $k_p \, d / r$ towards the closest point on the segments of the global plan, at distance $d$ from a bubble of radius $r$. It is limited to $k_e \min(1, r/c)$, with the external gain $k_e$ and the clearance $c$, so it vanishes at an obstacle, where the push is strongest.
+
+    **Practical effect:** pulls the band back to the plan. It needs `eband_obstacle_clearance`: without a clearance there is no pull. It works against `eband_internal_force_gain`, which cuts corners. The band does not settle exactly on the plan, but stays within about 1 to 3 cm of it in the simulation.
+
+    **Recommended range:** 1.0 - 3.0, with `eband_internal_force_gain` at 0.5.
+
+    **Common mistake:** setting it without `eband_obstacle_clearance`. It then has no effect.
 
 <a id="num_iterations_eband_optimization"></a>
 ??? note "`num_iterations_eband_optimization` - default `3` - `optimizeBand()`"

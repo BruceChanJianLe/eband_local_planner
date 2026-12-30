@@ -1,6 +1,6 @@
 # `EBandPlannerROS`
 
-Source: `include/eband_local_planner/eband_local_planner_ros.hpp`, `src/eband_local_planner_ros.cpp` (588 lines).
+Source: `include/eband_local_planner/eband_local_planner_ros.hpp`, `src/eband_local_planner_ros.cpp` (595 lines).
 
 This is the `nav2_core::Controller` implementation - the only class nav2's controller server actually knows about. It owns one `EBandPlanner`, one `EBandTrajectoryCtrl`, and one `EBandVisualization`, and its job is entirely plumbing: lifecycle, parameters, transforms, costmap locking, and publishing. All of the actual algorithm lives in the two classes it calls into ([`EBandPlanner`](eband-planner.md), [`EBandTrajectoryCtrl`](trajectory-controller.md)).
 
@@ -28,7 +28,7 @@ sequenceDiagram
     ROS->>ROS: publish band for visualization
 ```
 
-The retry-after-`resetLayers()` step (`eband_local_planner_ros.cpp:359-365`) exists because of a known upstream issue: the global planner can keep returning a path that runs through an obstacle the *local* costmap already knows about (stale global information), so before giving up, the local costmap is cleared once and the conversion is retried. If it still fails, `setPlan` throws `nav2_core::InvalidPath`. The retry is skipped if unknown space is blocked ([`allow_unknown`](../parameters.md#allow_unknown)), because a cleared costmap is all unknown then. The previous plan stays in use if a new one is not accepted.
+The retry-after-`resetLayers()` step (`eband_local_planner_ros.cpp:363-369`) exists because of a known upstream issue: the global planner can keep returning a path that runs through an obstacle the *local* costmap already knows about (stale global information), so before giving up, the local costmap is cleared once and the conversion is retried. If it still fails, `setPlan` throws `nav2_core::InvalidPath`. The retry is skipped if unknown space is blocked ([`allow_unknown`](../parameters.md#allow_unknown)), because a cleared costmap is all unknown then. The previous plan stays in use if a new one is not accepted.
 
 If only one pose of the plan is inside the local window, the pose of the robot is added in front of it, as the band needs two. If the pose of the robot is not available, `setPlan` throws `nav2_core::ControllerTFError`. A plan with only a goal outside of the window is refused.
 
@@ -47,7 +47,7 @@ Already diagrammed at a high level in [Implementation Walkthrough - Overview](in
 
 ## `setSpeedLimit` - honoring speed-limited zones
 
-`setSpeedLimit()` (`560-582`) implements nav2's speed-limiting interface (e.g. for speed-restricted costmap filter zones). It keeps a "pristine" copy of the configured maxima (`base_max_vel_lin_`/`base_max_vel_th_`, re-synced whenever those parameters are changed live) so that repeated speed-limit requests are always relative to the *configured* ceiling, not to whatever the previous limit happened to leave behind:
+`setSpeedLimit()` (`567-589`) implements nav2's speed-limiting interface (e.g. for speed-restricted costmap filter zones). It keeps a "pristine" copy of the configured maxima (`base_max_vel_lin_`/`base_max_vel_th_`, re-synced whenever those parameters are changed live) so that repeated speed-limit requests are always relative to the *configured* ceiling, not to whatever the previous limit happened to leave behind:
 
 - `NO_SPEED_LIMIT` → restore both maxima to their pristine values.
 - Percentage-based → scale both linear and angular maxima by the same percentage.

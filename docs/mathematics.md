@@ -71,17 +71,17 @@ F_x = -k_e \cdot \frac{D(x-r, y) - D(x+r, y)}{2r}, \qquad
 F_y = -k_e \cdot \frac{D(x, y-r) - D(x, y+r)}{2r}
 \]
 
-(with $r$ floored at `eband_tiny_bubble_expansion` in the denominator to avoid dividing by a near-zero radius.)
+(with $r$ floored at `eband_tiny_bubble_expansion` in the denominator to avoid dividing by a near-zero radius.) With [`eband_obstacle_clearance`](parameters.md#eband_obstacle_clearance) set, $k_e$ is multiplied by the factor given there.
 
 !!! note "Intuition"
-    This is a central-difference approximation of $-k_e \nabla D$ - the direction of *steepest increase* in distance-to-obstacle, scaled by how much that distance changes across the bubble's own diameter. Near an obstacle, $D$ changes sharply over a short distance, so the estimated gradient is large and the push is strong. Once the bubble is big enough that both edges see essentially the same (saturated, far-from-anything) distance, the numerator goes to zero and the push vanishes.
+    This is a central-difference approximation of $-k_e \nabla D$ - the direction of *steepest increase* in distance-to-obstacle, scaled by how much that distance changes across the bubble's own diameter. $D$ is a distance, so beside a wall its slope is about one everywhere in the inflated area, and so is the strength of the push relative to $k_e$. Once the bubble is big enough that both edges see essentially the same (saturated, far-from-anything) distance, the numerator goes to zero and the push vanishes.
 
 !!! note "Effect on optimization"
     $k_e$ directly trades off "how close to obstacles is the optimizer willing to let the band settle" against "how much does the band get pushed off the straight-line-shortest path." See [Tuning Guide - robot hugs walls](tuning-guide.md#robot-hugs-walls) and the [Obstacle Repulsion](playground/obstacle-repulsion.md) playground demo. Because this is a *sampled* gradient rather than an analytic one, it also inherits a known rough edge: it's not corrected for the discontinuity at the boundary of the costmap's inflation/influence region (see the note in [Internal & External Forces](algorithm/forces.md#external-force-stay-away-from-obstacles)).
 
 ## Combining forces: tangential suppression
 
-The total raw force is simple superposition, $\vec{F} = \vec{F}_{\text{int}} + \vec{F}_{\text{ext}}$. Before it's allowed to move anything, the component of $\vec{F}$ parallel to the band's local direction is removed via **vector rejection**. Let $\vec{t} = c_{i+1} - c_{i-1}$ (the band's direction through bubble $i$):
+The total raw force is simple superposition, $\vec{F} = \vec{F}_{\text{int}} + \vec{F}_{\text{ext}}$, plus the optional pull towards the global plan ([`eband_plan_force_gain`](parameters.md#eband_plan_force_gain)). Before it's allowed to move anything, the component of $\vec{F}$ parallel to the band's local direction is removed via **vector rejection**. Let $\vec{t} = c_{i+1} - c_{i-1}$ (the band's direction through bubble $i$):
 
 \[
 \vec{F}_{\perp} = \vec{F} - \frac{\vec{F}\cdot\vec{t}}{\vec{t}\cdot\vec{t}}\,\vec{t}

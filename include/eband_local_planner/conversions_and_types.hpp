@@ -104,6 +104,8 @@ namespace eband_local_planner{
     double eband_tiny_bubble_expansion{0.01};
     double eband_internal_force_gain{1.0};
     double eband_external_force_gain{2.0};
+    double eband_obstacle_clearance{0.0};
+    double eband_plan_force_gain{0.0};
     int num_iterations_eband_optimization{3};
     int eband_equilibrium_approx_max_recursion_depth{4};
     double eband_equilibrium_relative_overshoot{0.75};
