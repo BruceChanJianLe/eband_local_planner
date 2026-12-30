@@ -128,6 +128,13 @@ namespace eband_local_planner{
       bool setPlan(const std::vector<geometry_msgs::msg::PoseStamped>& global_plan);
 
       /**
+       * @brief Updates the plan the band is pulled towards (eband_plan_force_gain) without changing the band. setPlan() does
+       * this as well.
+       * @param plan The part of the global plan inside the local window, in the frame of the costmap
+       */
+      void setReferencePlan(const std::vector<geometry_msgs::msg::PoseStamped>& plan) { global_plan_ = plan; }
+
+      /**
        * @brief This transforms the refined band to a path again and outputs it
        * @param reference via which the path is passed to the caller
        * @return true if path could be handed over
@@ -187,6 +194,8 @@ namespace eband_local_planner{
       int num_optim_iterations_; ///<@brief maximal number of iteration steps during optimization of band
       double internal_force_gain_; ///<@brief gain for internal forces ("Elasticity of Band")
       double external_force_gain_; ///<@brief gain for external forces ("Penalty on low distance to abstacles")
+      double obstacle_clearance_; ///<@brief distance to obstacles from which on there are no external forces, 0 to use them everywhere
+      double plan_force_gain_; ///<@brief gain for the forces towards the global plan, 0 for none. Only used with an obstacle clearance
       double tiny_bubble_distance_; ///<@brief internal forces between two bubbles are only calc. if there distance is bigger than this lower bound
       double tiny_bubble_expansion_; ///<@brief lower bound for bubble expansion. below this bound bubble is considered as "in collision"
       double min_bubble_overlap_; ///<@brief minimum relative overlap two bubbles must have to be treated as connected
@@ -213,11 +222,16 @@ namespace eband_local_planner{
       // data
       std::vector<geometry_msgs::msg::Point> footprint_spec_; // specification of robot footprint as vector of corner points
       nav2_costmap_2d::Costmap2D* costmap_; // pointer to underlying costmap
-      std::vector<geometry_msgs::msg::PoseStamped> global_plan_; // copy of the plan that shall be optimized
+      std::vector<geometry_msgs::msg::PoseStamped> global_plan_; // plan the band was made from, inside the local window
       std::vector<Bubble> elastic_band_;
 
 
       // methods
+
+      /**
+       * @brief The largest distance to obstacles which calcObstacleKinematicDistance() can return
+       */
+      double getVisibleDistance() const;
 
       // collision checks with the full footprint
 
@@ -386,6 +400,14 @@ namespace eband_local_planner{
        * @return true if forces were calculated successfully
        */
       bool calcExternalForces(int bubble_num, Bubble curr_bubble, geometry_msgs::msg::WrenchStamped& forces);
+
+
+      /**
+       * @brief Adds the force which pulls a bubble towards the closest point of the global plan. It fades out close to obstacles.
+       * @param Bubble for which the force shall be calculated
+       * @param reference to the sum of the forces on this bubble
+       */
+      void addPlanForce(const Bubble& curr_bubble, geometry_msgs::msg::WrenchStamped& forces);
 
 
       /**
