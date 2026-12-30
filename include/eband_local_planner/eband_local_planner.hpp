@@ -116,6 +116,7 @@ namespace eband_local_planner{
 
       /**
        * @brief Set plan which shall be optimized to elastic band planner
+       * A plan which runs through an obstacle is refused. The previous band is dropped in this case as well.
        * @param global_plan The plan which shall be optimized
        * @return True if the plan was set successfully
        */
