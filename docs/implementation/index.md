@@ -18,6 +18,7 @@ classDiagram
     class EBandPlanner {
         +initialize()
         +setPlan(vector~PoseStamped~) bool
+        +setReferencePlan(vector~PoseStamped~)
         +addFrames(poses, position) bool
         +optimizeBand() bool
         +getBand() vector~Bubble~
@@ -59,7 +60,7 @@ Four classes, each with one job:
 ## Data structures
 
 - **`Bubble`** (`conversions_and_types.hpp:68-72`) - a pose plus a radius. See [Bubbles & the Bubble Chain](../algorithm/bubbles.md).
-- **`EBandConfig`** (`conversions_and_types.hpp:77-118`) - a plain struct holding all ~28 tunable parameters with their defaults, replacing what used to be a ROS1 `dynamic_reconfigure` generated config. `EBandPlannerROS` owns the single source-of-truth instance (`config_`) and pushes copies into the other three classes via `distributeParameters()` whenever a parameter changes.
+- **`EBandConfig`** (`conversions_and_types.hpp:77-118`) - a plain struct holding all tunable parameters with their defaults, replacing what used to be a ROS1 `dynamic_reconfigure` generated config. `EBandPlannerROS` owns the single source-of-truth instance (`config_`) and pushes copies into the other three classes via `distributeParameters()` whenever a parameter changes.
 - **`std::vector<Bubble>`** is the band itself - no dedicated "Band" class, just a vector, manipulated directly by `EBandPlanner`'s private methods.
 
 ## The per-cycle update, end to end
@@ -76,6 +77,7 @@ sequenceDiagram
     ROS->>ROS: transform pose into costmap global frame
     ROS->>EBP: addFrames({robot_pose}, add_front)
     ROS->>ROS: transformGlobalPlan() - recompute moving window
+    ROS->>EBP: setReferencePlan(transformed plan)
     ROS->>EBP: addFrames(newly visible plan slice, add_back)
     ROS->>EBP: optimizeBand()
     EBP-->>ROS: refined band (or failure)

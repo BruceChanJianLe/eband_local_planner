@@ -39,7 +39,7 @@ Each circle above isn't just a point - it's a bubble with its own radius, and ad
 Every *interior* bubble (not the first or last - those are pinned to the robot's current pose and the goal) has a net force acting on it, made of two components:
 
 - **Internal force** - pulls the bubble toward the midpoint of its two neighbors. This is the "tension" from [Motivation](../motivation.md): it's what straightens out unnecessary wiggles.
-- **External force** - pushes the bubble away from whichever obstacle is closest, strongest when the bubble is small (close to an obstacle) and vanishing once the bubble is comfortably large (far from anything).
+- **External force** - pushes the bubble away from whichever obstacle is closest, everywhere in the inflated area, and vanishes once comfortably far from any obstacle.
 
 ```mermaid
 flowchart TB
@@ -47,6 +47,8 @@ flowchart TB
     Next(("next bubble")) -->|"pulls toward"| Curr
     Obs["nearby obstacle"] -->|"pushes away"| Curr
 ```
+
+An optional third force pulls the band [back to the global plan](forces.md#plan-force-back-to-the-route-optional). It is off by default.
 
 These forces are computed for every interior bubble, added together, and - after removing the part of the force that would just slide the bubble *along* the path direction (which wouldn't change the path's shape at all) - used to nudge the bubble to a new position. See [Internal & External Forces](forces.md) for the intuition and [Mathematical Explanation](../mathematics.md) for the exact formulas.
 

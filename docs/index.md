@@ -38,7 +38,7 @@ This site is not a copy of the source comments. It's a from-scratch explanation 
 - What a *bubble* is, why its radius comes from the costmap, and how a chain of bubbles becomes a deformable "band".
 - The two forces that fight over each bubble's position - one that wants to straighten the path, one that wants to keep it away from obstacles - and how the optimizer balances them.
 - How that abstract band gets turned into an actual `Twist` command sent to the robot, for both differential-drive and holonomic bases.
-- Which of the ~28 parameters actually change which behavior, with realistic ranges instead of just the default values.
+- Which of the parameters actually change which behavior, with realistic ranges instead of just the default values.
 - How to read the symptoms of a badly-tuned planner (oscillation, wall-hugging, corner-cutting, corridor failures) back to their root cause.
 
 ## Scope and honesty

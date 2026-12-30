@@ -11,6 +11,7 @@ This class owns exactly one thing: the current band (`std::vector<Bubble> elasti
 | `initialize(node, costmap_ros)` | Store the costmap pointer and the footprint |
 | `setParameters(EBandConfig)` | Copy in the current parameter bundle |
 | `setPlan(global_plan)` | Convert a fresh path into a band (`convertPlanToBand`), refine it |
+| `setReferencePlan(plan)` | Update the plan which `addPlanForce()` pulls towards, without changing the band (called every cycle) |
 | `addFrames(poses, add_front \| add_back)` | Splice new poses onto either end of the existing band (used every cycle to attach the current robot pose at the front and newly-visible plan poses at the back) |
 | `updateInflationParameters()` | Read `cost_scaling_factor` and `inflation_radius` from the inflation layer |
 | `isCommandCollisionFree(pose, command, in_final_goal_turn)` | [Check a command](#footprint-checks) with the footprint before it is sent |
@@ -33,7 +34,7 @@ This class owns exactly one thing: the current band (`std::vector<Bubble> elasti
 
 ## Forces - `getForcesAt` / `calcInternalForces` / `calcExternalForces` / `suppressTangentialForces`
 
-These four functions implement exactly the formulas in [Mathematical Explanation](../mathematics.md):
+These functions implement the formulas in [Mathematical Explanation](../mathematics.md), and `addPlanForce()` the one in the [Parameter Reference](../parameters.md#eband_plan_force_gain):
 
 - `calcInternalForces()` (`1629-1704`) - the normalized-neighbor-pull formula.
 - `calcExternalForces()` (`1707-1848`) - the six-point finite-difference gradient sample (edges at `center ± expansion` in x, y, and yaw).
@@ -41,7 +42,7 @@ These four functions implement exactly the formulas in [Mathematical Explanation
 - `addPlanForce()` (`1851-1891`) - adds the pull towards the global plan, if `eband_plan_force_gain` and `eband_obstacle_clearance` are set.
 - `getForcesAt()` (`1589-1626`) is the thin wrapper that calls the first two, adds them together and then applies the other two.
 
-All four early-return (zero force, success) when `band.size() <= 2` - a band of just start+goal has no interior bubbles to push around.
+`calcInternalForces()` and `suppressTangentialForces()` return early when `band.size() <= 2`, and so do `modifyBandArtificialForce()` and `applyForces()` - a band of just start+goal has no interior bubbles to push around.
 
 !!! note "Known limitation: silently skipped external force at the map edge"
     If any of `calcExternalForces()`'s six probe points falls outside the costmap, the function doesn't error - it logs a debug message and leaves that bubble's external force uncomputed for this cycle (effectively zero contribution from that source). In practice this only matters right at the edge of the local costmap, where the band should be re-verified again next cycle anyway as the costmap window moves with the robot.
