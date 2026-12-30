@@ -622,7 +622,7 @@ namespace eband_local_planner{
 
     if(fabs(acc_desired.angular.z) > acc_max_rot_)
     {
-      scale_acc = fabs(acc_desired.angular.z) / acc_max_rot_;
+      scale_acc = acc_max_rot_ / fabs(acc_desired.angular.z);
       acc_desired.angular.z *= scale_acc;
       // again - keep relations - stay in bubble
       acc_desired.linear.x *= scale_acc;
