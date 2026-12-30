@@ -109,12 +109,6 @@ namespace eband_local_planner{
       void updateInflationParameters();
 
       /**
-       * @brief Is unknown space treated as an obstacle?
-       * @return true if it is, always false if the costmap does not track unknown space
-       */
-      bool isUnknownBlocked() const { return unknown_is_blocked_; }
-
-      /**
        * @brief passes a reference to the eband visualization object which can be used to visualize the band optimization
        * @param pointer to visualization object
        */
@@ -122,6 +116,7 @@ namespace eband_local_planner{
 
       /**
        * @brief Set plan which shall be optimized to elastic band planner
+       * A plan which runs through an obstacle is refused. The previous band is dropped in this case as well.
        * @param global_plan The plan which shall be optimized
        * @return True if the plan was set successfully
        */
