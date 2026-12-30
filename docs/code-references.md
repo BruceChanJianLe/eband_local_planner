@@ -6,26 +6,27 @@ A direct index from concept to implementation. If you already know *what* you're
 
 | Concept | Function | Location | Explained on |
 |---|---|---|---|
-| Bubble radius from costmap cost | `calcObstacleKinematicDistance()` | `2031-2092` | [Bubbles](algorithm/bubbles.md), [Mathematics](mathematics.md#bubble-expansion) |
-| Path → band conversion | `convertPlanToBand()` | `2097-2152` | [`EBandPlanner`](implementation/eband-planner.md#band-construction-convertplantoband) |
+| Bubble radius from costmap cost | `calcObstacleKinematicDistance()` | `2097-2158` | [Bubbles](algorithm/bubbles.md), [Mathematics](mathematics.md#bubble-expansion) |
+| Path → band conversion | `convertPlanToBand()` | `2163-2218` | [`EBandPlanner`](implementation/eband-planner.md#band-construction-convertplantoband) |
 | Band → path conversion | `convertBandToPlan()` | - | [`EBandPlanner`](implementation/eband-planner.md) |
-| Gap-closing / redundancy removal | `refineBand()`, `removeAndFill()` | `724-763`, `766-926` | [Bubbles](algorithm/bubbles.md#filling-gaps) |
-| Recursive gap bisection | `fillGap()` | `929-1070` | [Bubbles](algorithm/bubbles.md#filling-gaps) |
-| Bubble connectivity test | `checkOverlap()` | `1930-1955` | [Bubbles](algorithm/bubbles.md#what-makes-two-bubbles-connected), [Mathematics](mathematics.md#bubble-connectivity-overlap) |
-| Midpoint interpolation for gap-filling | `interpolateBubbles()` | `1886-1927` | [`EBandPlanner`](implementation/eband-planner.md#refinement-refineband-removeandfill-fillgap) |
-| Straight-line distance between bubbles | `calcBubbleDistance()` | `1958-1990` | [Bubbles](algorithm/bubbles.md#what-makes-two-bubbles-connected) |
-| Bubble-to-bubble difference vector | `calcBubbleDifference()` | `1993-2028` | [Mathematics](mathematics.md#internal-force) |
-| Internal (tension) force | `calcInternalForces()` | `1612-1687` | [Forces](algorithm/forces.md#internal-force-straighten-out), [Mathematics](mathematics.md#internal-force) |
-| External (repulsion) force | `calcExternalForces()` | `1690-1826` | [Forces](algorithm/forces.md#external-force-stay-away-from-obstacles), [Mathematics](mathematics.md#external-force) |
-| Force superposition | `getForcesAt()` | `1574-1609` | [`EBandPlanner`](implementation/eband-planner.md#forces-getforcesat-calcinternalforces-calcexternalforces-suppresstangentialforces) |
-| Tangential-component removal | `suppressTangentialForces()` | `1829-1881` | [Forces](algorithm/forces.md#combining-and-filtering-the-forces), [Mathematics](mathematics.md#combining-forces-tangential-suppression) |
-| Decay rate and free-space limit from the inflation layer | `updateInflationParameters()` | `125-153` | [Bubbles](algorithm/bubbles.md#where-the-radius-comes-from) |
-| Footprint check of the band | `isBandInCollision()`, `isPoseInCollision()` | `668-721`, `608-665` | [`EBandPlanner`](implementation/eband-planner.md#footprint-checks) |
-| Footprint check of a command | `isCommandCollisionFree()` | `531-603` | [`EBandPlanner`](implementation/eband-planner.md#footprint-checks) |
-| Outer optimization loop | `optimizeBand()` | `441-528` | [Optimization Loop](algorithm/optimization-loop.md#sweeping-the-whole-band) |
-| One forward+backward sweep | `modifyBandArtificialForce()` | `1075-1227` | [Optimization Loop](algorithm/optimization-loop.md#sweeping-the-whole-band) |
-| Single-bubble move + adaptive step | `applyForces()` | `1230-1437` | [Optimization Loop](algorithm/optimization-loop.md#one-bubbles-move-adaptive-step-size), [Mathematics](mathematics.md#applying-a-force-the-adaptive-step) |
-| Bisection equilibrium search | `moveApproximateEquilibrium()` | `1440-1571` | [Optimization Loop](algorithm/optimization-loop.md#when-a-step-overshoots-the-equilibrium-approximation), [Mathematics](mathematics.md#equilibrium-approximation-bounded-bisection) |
+| Gap-closing / redundancy removal | `refineBand()`, `removeAndFill()` | `737-776`, `779-939` | [Bubbles](algorithm/bubbles.md#filling-gaps) |
+| Recursive gap bisection | `fillGap()` | `942-1083` | [Bubbles](algorithm/bubbles.md#filling-gaps) |
+| Bubble connectivity test | `checkOverlap()` | `1996-2021` | [Bubbles](algorithm/bubbles.md#what-makes-two-bubbles-connected), [Mathematics](mathematics.md#bubble-connectivity-overlap) |
+| Midpoint interpolation for gap-filling | `interpolateBubbles()` | `1952-1993` | [`EBandPlanner`](implementation/eband-planner.md#refinement-refineband-removeandfill-fillgap) |
+| Straight-line distance between bubbles | `calcBubbleDistance()` | `2024-2056` | [Bubbles](algorithm/bubbles.md#what-makes-two-bubbles-connected) |
+| Bubble-to-bubble difference vector | `calcBubbleDifference()` | `2059-2094` | [Mathematics](mathematics.md#internal-force) |
+| Internal (tension) force | `calcInternalForces()` | `1629-1704` | [Forces](algorithm/forces.md#internal-force-straighten-out), [Mathematics](mathematics.md#internal-force) |
+| External (repulsion) force | `calcExternalForces()` | `1707-1848` | [Forces](algorithm/forces.md#external-force-stay-away-from-obstacles), [Mathematics](mathematics.md#external-force) |
+| Pull towards the global plan (off by default) | `addPlanForce()` | `1851-1892` | [Forces](algorithm/forces.md#plan-force-back-to-the-route-optional) |
+| Force superposition | `getForcesAt()` | `1589-1626` | [`EBandPlanner`](implementation/eband-planner.md#forces-getforcesat-calcinternalforces-calcexternalforces-suppresstangentialforces) |
+| Tangential-component removal | `suppressTangentialForces()` | `1895-1947` | [Forces](algorithm/forces.md#combining-and-filtering-the-forces), [Mathematics](mathematics.md#combining-forces-tangential-suppression) |
+| Decay rate and free-space limit from the inflation layer | `updateInflationParameters()` | `132-160` | [Bubbles](algorithm/bubbles.md#where-the-radius-comes-from) |
+| Footprint check of the band | `isBandInCollision()`, `isPoseInCollision()` | `681-734`, `621-678` | [`EBandPlanner`](implementation/eband-planner.md#footprint-checks) |
+| Footprint check of a command | `isCommandCollisionFree()` | `544-616` | [`EBandPlanner`](implementation/eband-planner.md#footprint-checks) |
+| Outer optimization loop | `optimizeBand()` | `454-541` | [Optimization Loop](algorithm/optimization-loop.md#sweeping-the-whole-band) |
+| One forward+backward sweep | `modifyBandArtificialForce()` | `1088-1242` | [Optimization Loop](algorithm/optimization-loop.md#sweeping-the-whole-band) |
+| Single-bubble move + adaptive step | `applyForces()` | `1245-1452` | [Optimization Loop](algorithm/optimization-loop.md#one-bubbles-move-adaptive-step-size), [Mathematics](mathematics.md#applying-a-force-the-adaptive-step) |
+| Bisection equilibrium search | `moveApproximateEquilibrium()` | `1455-1586` | [Optimization Loop](algorithm/optimization-loop.md#when-a-step-overshoots-the-equilibrium-approximation), [Mathematics](mathematics.md#equilibrium-approximation-bounded-bisection) |
 
 ## `EBandTrajectoryCtrl` (`eband_trajectory_controller.cpp`)
 
@@ -42,12 +43,12 @@ A direct index from concept to implementation. If you already know *what* you're
 
 | Concept | Function | Location | Explained on |
 |---|---|---|---|
-| Plugin lifecycle | `configure()`/`activate()`/`deactivate()`/`cleanup()` | `50-99`, `243-267` | [ROS Wrapper](implementation/ros-wrapper.md#lifecycle) |
-| Installing a new global plan | `setPlan()` | `285-384` | [ROS Wrapper](implementation/ros-wrapper.md#setplan-installing-a-new-global-plan) |
-| Per-cycle control | `computeVelocityCommands()` | `387-557` | [ROS Wrapper](implementation/ros-wrapper.md#computevelocitycommands-the-per-cycle-call) |
-| nav2 speed-limit zones | `setSpeedLimit()` | `560-582` | [ROS Wrapper](implementation/ros-wrapper.md#setspeedlimit-honoring-speed-limited-zones) |
-| Live parameter updates | `dynamicParametersCallback()` | `179-240` | [Parameter Reference](parameters.md) |
-| Parameter loading | `loadParameters()` | `102-159` | [Parameter Reference](parameters.md) |
+| Plugin lifecycle | `configure()`/`activate()`/`deactivate()`/`cleanup()` | `50-99`, `247-271` | [ROS Wrapper](implementation/ros-wrapper.md#lifecycle) |
+| Installing a new global plan | `setPlan()` | `289-388` | [ROS Wrapper](implementation/ros-wrapper.md#setplan-installing-a-new-global-plan) |
+| Per-cycle control | `computeVelocityCommands()` | `391-564` | [ROS Wrapper](implementation/ros-wrapper.md#computevelocitycommands-the-per-cycle-call) |
+| nav2 speed-limit zones | `setSpeedLimit()` | `567-589` | [ROS Wrapper](implementation/ros-wrapper.md#setspeedlimit-honoring-speed-limited-zones) |
+| Live parameter updates | `dynamicParametersCallback()` | `181-244` | [Parameter Reference](parameters.md) |
+| Parameter loading | `loadParameters()` | `102-161` | [Parameter Reference](parameters.md) |
 | Moving-window plan transform | `transformGlobalPlan()` (`conversions_and_types.cpp`) | `95-204` | [ROS Wrapper](implementation/ros-wrapper.md#the-moving-window-plan-transform) |
 | Footprint-derived turning radius | `getCircumscribedRadius()` (`conversions_and_types.cpp`) | `206-224` | [Failure Cases](failure-cases.md#bad-footprint) |
 
@@ -80,7 +81,7 @@ A direct index from concept to implementation. If you already know *what* you're
 
 | Limitation | Where | Note |
 |---|---|---|
-| External force isn't corrected for the discontinuity at the edge of the influence region | `calcExternalForces()` | See [Forces](algorithm/forces.md#external-force-stay-away-from-obstacles). |
+| External force isn't corrected for the discontinuity at the edge of the influence region | `calcExternalForces()` | `eband_obstacle_clearance` avoids it. See [Forces](algorithm/forces.md#external-force-stay-away-from-obstacles). |
 | Gap-fill interpolation is naive linear/Euler-angle midpoint, not a kinematic spline | `interpolateBubbles()` | See [`EBandPlanner`](implementation/eband-planner.md#refinement-refineband-removeandfill-fillgap). |
 | Bubble distance/difference calculations ignore robot kinematics (holonomic Euclidean model only) | `calcBubbleDistance()`, `calcBubbleDifference()` | Compensated for downstream by `differential_drive_hack_` in the trajectory controller, not in the band geometry itself. |
 | No local repair strategy on an in-collision frame - hard failure instead | `optimizeBand()`, `convertPlanToBand()`, `fillGap()` | See [Failure Cases - band snapping](failure-cases.md#band-snapping-band-breaking). |

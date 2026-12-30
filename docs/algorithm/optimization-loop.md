@@ -4,7 +4,7 @@
 
 ## One bubble's move: adaptive step size
 
-Once a bubble's combined, tangentially-suppressed force is known, `applyForces()` (`eband_local_planner.cpp:1230-1437`) moves it by:
+Once a bubble's combined, tangentially-suppressed force is known, `applyForces()` (`eband_local_planner.cpp:1245-1452`) moves it by:
 
 ```
 new_pose = old_pose + expansion * force
@@ -30,15 +30,15 @@ flowchart TB
     Big -- yes, still significant --> Bisect["Halve the step, try again<br/>(recursive, bounded depth)"]
 ```
 
-A sign flip between the old and new force is the tell-tale sign of overshoot - imagine a ball rolling past the bottom of a valley and starting to climb the other side; the restoring force now points backward. If that reversed force is still large (specifically: bigger than `eband_equilibrium_relative_overshoot` - default 75% - of the force that caused the original step, *and* above an absolute noise floor, `eband_significant_force_lower_bound`, default 0.15), the planner doesn't just accept the overshoot - it retries with **half the step size**, in `moveApproximateEquilibrium()` (`eband_local_planner.cpp:1440-1571`). This repeats, halving again each time, until either the overshoot stops being significant or a recursion limit is hit (`eband_equilibrium_approx_max_recursion_depth`, default 4).
+A sign flip between the old and new force is the tell-tale sign of overshoot - imagine a ball rolling past the bottom of a valley and starting to climb the other side; the restoring force now points backward. If that reversed force is still large (specifically: bigger than `eband_equilibrium_relative_overshoot` - default 75% - of the force that caused the original step, *and* above an absolute noise floor, `eband_significant_force_lower_bound`, default 0.15), the planner doesn't just accept the overshoot - it retries with **half the step size**, in `moveApproximateEquilibrium()` (`eband_local_planner.cpp:1455-1586`). This repeats, halving again each time, until either the overshoot stops being significant or a recursion limit is hit (`eband_equilibrium_approx_max_recursion_depth`, default 4).
 
 This is a **bounded bisection search** for a local force balance point - not a full line search to convergence, and it doesn't pretend to be. After the depth limit, it simply keeps whatever position it landed on, even if that's not a perfect equilibrium. That's an intentional trade-off: a perfectly-converged equilibrium every cycle isn't worth the computation when the whole band gets re-optimized again next cycle anyway.
 
 ## Sweeping the whole band
 
-Moving one bubble changes the geometry its neighbors see, so a single pass over the bubbles isn't enough to let the effect propagate. `modifyBandArtificialForce()` (`eband_local_planner.cpp:1075-1227`) sweeps across every interior bubble **forward** (start-to-goal), then immediately **backward** (goal-to-start), within a single call. Sweeping in both directions in the same pass means information from both ends of the chain gets a chance to influence bubbles in the middle within one call, rather than only propagating one bubble per direction per call.
+Moving one bubble changes the geometry its neighbors see, so a single pass over the bubbles isn't enough to let the effect propagate. `modifyBandArtificialForce()` (`eband_local_planner.cpp:1088-1242`) sweeps across every interior bubble **forward** (start-to-goal), then immediately **backward** (goal-to-start), within a single call. Sweeping in both directions in the same pass means information from both ends of the chain gets a chance to influence bubbles in the middle within one call, rather than only propagating one bubble per direction per call.
 
-`EBandPlanner::optimizeBand()` (`eband_local_planner.cpp:441-528`) is the outer loop that ties everything together, once per control cycle:
+`EBandPlanner::optimizeBand()` (`eband_local_planner.cpp:454-541`) is the outer loop that ties everything together, once per control cycle:
 
 ```mermaid
 flowchart LR
