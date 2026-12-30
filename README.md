@@ -64,6 +64,32 @@ Published topics (relative to the controller server):
 * `eband/eband_visualization` (`visualization_msgs/Marker`) and
   `eband/eband_visualization_array` (`visualization_msgs/MarkerArray`) - band bubbles for RViz
 
+Following the global plan
+-------------------------
+
+By default the band keeps as much distance to obstacles as the inflated area
+shows, even if the global plan passes them at a safe distance. To stay on the
+plan and leave it only where an obstacle is too close, set for example (robot
+0.38 m wide and 0.49 m long, 0.5 m/s, differential mode):
+
+```yaml
+      eband_obstacle_clearance: 0.3
+      eband_plan_force_gain: 2.0
+      eband_internal_force_gain: 0.5
+      bubble_velocity_multiplier: 3.0  # the robot is slower close to obstacles, this makes up for it
+      k_prop: 2.0                      # calmer turns
+```
+
+Use `k_prop` 2.0 only together with these settings and only in differential
+mode. In holonomic mode it makes the robot much slower.
+
+The clearance should be at least twice the difference between the circumscribed
+and the inscribed radius of the robot. It must be smaller than what the costmap
+can show: `inflation_radius` minus the inscribed radius, and 5.5 divided by
+`cost_scaling_factor`. The robot then passes obstacles as closely as the global
+plan does, so the global planner has to keep the distance you want. An obstacle
+directly on the plan still needs a new plan.
+
 Parameters
 ----------
 
@@ -91,6 +117,8 @@ Parameters
 | `eband_tiny_bubble_expansion` | 0.01 | bubble expansion below which a bubble counts as in collision |
 | `eband_internal_force_gain` | 1.0 | gain for internal (elastic) forces |
 | `eband_external_force_gain` | 2.0 | gain for external (obstacle repulsion) forces |
+| `eband_obstacle_clearance` | 0.0 (off) | obstacles push the band only when they are closer than this, measured from the inscribed circle of the robot [m]. Off: they push everywhere in the inflated area |
+| `eband_plan_force_gain` | 0.0 (off) | gain for the force which pulls the band back to the global plan. Needs `eband_obstacle_clearance`, without it there is no pull. The band does not settle exactly on the plan, but stays within about 1 to 3 cm of it in the simulation. See "Following the global plan" |
 | `num_iterations_eband_optimization` | 3 | optimization iterations per cycle |
 | `eband_equilibrium_approx_max_recursion_depth` | 4 | recursion bound for the equilibrium approximation |
 | `eband_equilibrium_relative_overshoot` | 0.75 | overshoot ratio treated as significant |

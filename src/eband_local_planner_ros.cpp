@@ -151,6 +151,8 @@ namespace eband_local_planner{
     declare_and_get_double("eband_tiny_bubble_expansion", config_.eband_tiny_bubble_expansion);
     declare_and_get_double("eband_internal_force_gain", config_.eband_internal_force_gain);
     declare_and_get_double("eband_external_force_gain", config_.eband_external_force_gain);
+    declare_and_get_double("eband_obstacle_clearance", config_.eband_obstacle_clearance);
+    declare_and_get_double("eband_plan_force_gain", config_.eband_plan_force_gain);
     declare_and_get_int("num_iterations_eband_optimization", config_.num_iterations_eband_optimization);
     declare_and_get_int("eband_equilibrium_approx_max_recursion_depth", config_.eband_equilibrium_approx_max_recursion_depth);
     declare_and_get_double("eband_equilibrium_relative_overshoot", config_.eband_equilibrium_relative_overshoot);
@@ -227,6 +229,8 @@ namespace eband_local_planner{
           else if (param == "eband_tiny_bubble_expansion") config_.eband_tiny_bubble_expansion = value;
           else if (param == "eband_internal_force_gain") config_.eband_internal_force_gain = value;
           else if (param == "eband_external_force_gain") config_.eband_external_force_gain = value;
+          else if (param == "eband_obstacle_clearance") config_.eband_obstacle_clearance = value;
+          else if (param == "eband_plan_force_gain") config_.eband_plan_force_gain = value;
           else if (param == "eband_equilibrium_relative_overshoot") config_.eband_equilibrium_relative_overshoot = value;
           else if (param == "eband_significant_force_lower_bound") config_.eband_significant_force_lower_bound = value;
           else if (param == "costmap_weight") config_.costmap_weight = value;
@@ -620,6 +624,9 @@ namespace eband_local_planner{
       // if global plan passed in is empty... we won't do anything
       throw nav2_core::PlannerException("Transformed plan is empty. Aborting local planner!");
     }
+
+    // the band is pulled towards the plan as it is now seen in the frame of the costmap
+    eband_->setReferencePlan(transformed_plan_);
 
     RCLCPP_DEBUG(logger_, "Retrieved start-end-counts are: (%d, %d)", plan_start_end_counter.at(0), plan_start_end_counter.at(1));
     RCLCPP_DEBUG(logger_, "Current start-end-counts are: (%d, %d)", plan_start_end_counter_.at(0), plan_start_end_counter_.at(1));
