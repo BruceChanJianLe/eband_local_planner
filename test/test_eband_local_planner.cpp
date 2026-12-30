@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <memory>
 #include <string>
@@ -14,8 +15,10 @@
 #include <nav2_costmap_2d/cost_values.hpp>
 #include <nav2_costmap_2d/costmap_2d_ros.hpp>
 #include <nav2_costmap_2d/inflation_layer.hpp>
+#include <nav_msgs/msg/path.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_lifecycle/lifecycle_node.hpp>
+#include <tf2/utils.h>
 #include <tf2_ros/buffer.h>
 
 #include <eband_local_planner/conversions_and_types.hpp>
@@ -364,6 +367,173 @@ TEST_P(EBandDriveTest, refusesPlanReducedToTheGoalWithoutRobotPose)
   // the previous plan is still valid
   moveRobot(robot_);
   drivesTo(previous_goal);
+}
+
+// ---- plans with few poses ----
+
+TEST_P(EBandDriveTest, shortPlanLeadsAroundTheWall)
+{
+  createPlanner(World{}, GetParam());
+  fill(2.8, 0.0, 3.2, 3.5, nav2_costmap_2d::LETHAL_OBSTACLE);
+  inflate();
+  const Pose goal{4.0, 3.0, 0.0};
+  moveRobot({2.0, 3.0, 0.0});
+  planner_->setPlan(toPath({robot_, {3.0, 4.5, 0.0}, goal}));
+  for (int i = 0; i < 400 && distanceTo(goal) > 0.1; ++i) {
+    ASSERT_NO_THROW(step()) << "at " << robot_.x << ", " << robot_.y;
+    // measured to the painted wall - the costmap may have been cleared
+    const double dx = std::max({2.8 - robot_.x, 0.0, robot_.x - 3.2});
+    const double dy = std::max(robot_.y - 3.5, 0.0);
+    ASSERT_GT(std::hypot(dx, dy), 0.2) << "hit at " << robot_.x << ", " << robot_.y;
+  }
+  EXPECT_LE(distanceTo(goal), 0.1);
+}
+
+class EBandShortPlanTest : public EBandTest
+{
+protected:
+  // The plan the band is built from, as published. It is cut to the poses within 3 m of the
+  // robot, half the size of the map.
+  std::vector<Pose> followedPlan(const std::vector<Pose> & plan)
+  {
+    planner_->setPlan(toPath(plan));
+
+    std::vector<Pose> followed;
+    auto listener = std::make_shared<rclcpp::Node>("test_listener");
+    auto subscription = listener->create_subscription<nav_msgs::msg::Path>(
+      "eband/local_plan", 1, [&followed](nav_msgs::msg::Path::ConstSharedPtr path) {
+        followed.clear();
+        for (const auto & pose : path->poses) {
+          EXPECT_EQ(pose.header.frame_id, "odom");
+          followed.push_back(
+            {pose.pose.position.x, pose.pose.position.y, tf2::getYaw(pose.pose.orientation)});
+        }
+      });
+    rclcpp::executors::SingleThreadedExecutor executor;
+    executor.add_node(listener);
+    // the first messages are lost until the subscription is discovered
+    for (int i = 0; i < 200 && followed.empty(); ++i) {
+      compute();
+      executor.spin_once(std::chrono::milliseconds(50));
+    }
+    EXPECT_FALSE(followed.empty());
+    return followed;
+  }
+
+  static double distance(const Pose & a, const Pose & b)
+  {
+    return std::hypot(b.x - a.x, b.y - a.y);
+  }
+
+  static double turn(const Pose & a, const Pose & b)
+  {
+    return std::fabs(angles::shortest_angular_distance(a.yaw, b.yaw));
+  }
+
+  static bool same(const Pose & a, const Pose & b)
+  {
+    return distance(a, b) < 1e-6 && turn(a, b) < 1e-6;
+  }
+
+  // all poses of the plan are followed in order, and all others are on the way between them
+  static void expectFollows(const std::vector<Pose> & followed, const std::vector<Pose> & plan)
+  {
+    ASSERT_GE(followed.size(), plan.size());
+    ASSERT_TRUE(same(followed.front(), plan.front()));
+    size_t i = 0;
+    for (size_t k = 0; k + 1 < plan.size(); ++k) {
+      for (++i; i < followed.size() && !same(followed[i], plan[k + 1]); ++i) {
+        EXPECT_NEAR(
+          distance(plan[k], followed[i]) + distance(followed[i], plan[k + 1]),
+          distance(plan[k], plan[k + 1]), 1e-6) << "pose " << i;
+        EXPECT_NEAR(
+          turn(plan[k], followed[i]) + turn(followed[i], plan[k + 1]),
+          turn(plan[k], plan[k + 1]), 1e-6) << "pose " << i;
+      }
+      ASSERT_LT(i, followed.size()) << "pose " << k + 1 << " of the plan is missing";
+    }
+    EXPECT_EQ(i, followed.size() - 1);
+  }
+
+  static double largestSpacing(const std::vector<Pose> & poses)
+  {
+    double spacing = 0.0;
+    for (size_t i = 0; i + 1 < poses.size(); ++i) {
+      spacing = std::max(spacing, distance(poses[i], poses[i + 1]));
+    }
+    return spacing;
+  }
+};
+
+TEST_F(EBandShortPlanTest, planAroundCornerKeepsItsPoses)
+{
+  createPlanner(World{}, true);
+  // the robot is not exactly at the start: its pose does not become part of the plan
+  moveRobot({2.0, 2.9, 0.0});
+  const std::vector<Pose> plan{{2.0, 3.0, 0.5}, {3.0, 4.5, 0.0}, {4.0, 3.0, -1.0}};
+  const auto followed = followedPlan(plan);
+  expectFollows(followed, plan);
+  EXPECT_GE(followed.size(), 6u);
+}
+
+TEST_F(EBandShortPlanTest, planWithOnePoseStartsAtTheRobot)
+{
+  createPlanner(World{}, true);
+  moveRobot({2.0, 3.0, 0.5});
+  const Pose goal{4.0, 4.0, -0.5};
+  const auto followed = followedPlan({goal});
+  expectFollows(followed, {robot_, goal});
+  EXPECT_GE(followed.size(), 6u);
+}
+
+TEST_F(EBandShortPlanTest, planWithTwoPosesTurnsTheShortWay)
+{
+  createPlanner(World{}, true);
+  moveRobot({4.0, 2.9, M_PI});
+  const std::vector<Pose> plan{{4.0, 3.0, 3.0}, {2.0, 3.0, -3.0}};
+  const auto followed = followedPlan(plan);
+  expectFollows(followed, plan);
+  EXPECT_GE(followed.size(), 6u);
+}
+
+TEST_F(EBandShortPlanTest, planWithRepeatedPosesIsAccepted)
+{
+  createPlanner(World{}, true);
+  const Pose start{2.0, 3.0, 0.0};
+  const Pose goal{4.0, 3.0, 0.0};
+  moveRobot(start);
+
+  auto followed = followedPlan({start, start, goal, goal});
+  expectFollows(followed, {start, start, goal, goal});
+  EXPECT_GE(followed.size(), 6u);
+
+  followed = followedPlan({start, start, start});
+  EXPECT_GE(followed.size(), 6u);
+  for (const auto & pose : followed) {
+    EXPECT_TRUE(same(pose, start));
+  }
+}
+
+TEST_F(EBandShortPlanTest, posesAreCloseOnEverySegment)
+{
+  // half of the window radius of 3 m
+  createPlanner(World{}, true, {rclcpp::Parameter("eband.min_plan_poses", 4)});
+  moveRobot({3.0, 3.0, 0.0});
+  const std::vector<Pose> plan{{0.5, 3.0, 0.0}, {1.0, 3.0, 0.0}, {5.5, 3.0, 0.0}};
+  const auto followed = followedPlan(plan);
+  expectFollows(followed, plan);
+  EXPECT_LE(largestSpacing(followed), 1.5 + 1e-6);
+}
+
+TEST_F(EBandShortPlanTest, planWithEnoughPosesIsNotChanged)
+{
+  createPlanner(World{}, true);
+  moveRobot({2.0, 3.0, 0.0});
+  const std::vector<Pose> plan{
+    {2.0, 3.0, 0.0}, {2.5, 3.8, 0.0}, {3.0, 4.5, 0.0}, {3.5, 3.8, 0.0}, {4.0, 3.0, 0.0}};
+  const auto followed = followedPlan(plan);
+  expectFollows(followed, plan);
+  EXPECT_EQ(followed.size(), plan.size());
 }
 
 // ---- distance to obstacles ----

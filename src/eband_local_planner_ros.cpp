@@ -328,70 +328,95 @@ namespace eband_local_planner{
       return;
     }
 
-    const geometry_msgs::msg::PoseStamped goal = global_plan_.back();
-
-    geometry_msgs::msg::PoseStamped start;
-    if (!getRobotPoseInFrame(goal.header.frame_id, start)) {
-      // Fall back to the previous stopgap: pad the plan with a duplicate so eband still gets the
-      // two frames it needs to build a (zero-length) band, rather than failing the whole goal.
-      RCLCPP_WARN(logger_,
-        "Plan has only %zu pose(s) but the robot pose is unavailable - padding with a duplicate "
-        "pose instead of interpolating", global_plan_.size());
-      while (global_plan_.size() < 2) {
+    const size_t received_poses = global_plan_.size();
+    if (received_poses == 1) {
+      const geometry_msgs::msg::PoseStamped goal = global_plan_.back();
+      geometry_msgs::msg::PoseStamped start;
+      if (!getRobotPoseInFrame(goal.header.frame_id, start)) {
+        // Fall back to the previous stopgap: pad the plan with a duplicate so eband still gets the
+        // two frames it needs to build a (zero-length) band, rather than failing the whole goal.
+        RCLCPP_WARN(logger_,
+          "Plan has only one pose but the robot pose is unavailable - padding with a duplicate "
+          "pose instead of interpolating");
         global_plan_.push_back(goal);
+        return;
       }
-      return;
+      // stamp the robot pose with the goal's frame so transformGlobalPlan can look it up
+      start.header = goal.header;
+      global_plan_.insert(global_plan_.begin(), start);
     }
 
-    // Interpolate over at least min_poses steps, i.e. min_poses + 1 poses including both
-    // endpoints. A short plan can still span a long distance (some global planners
-    // return just start and goal), and transformGlobalPlan cuts the plan down to the local
-    // moving window - poses spaced wider than that window would leave a single-pose window,
-    // which the eband optimizer rejects. So also bound the spacing by the window size.
-    int steps = min_poses;
-    const double distance = std::hypot(
-      goal.pose.position.x - start.pose.position.x,
-      goal.pose.position.y - start.pose.position.y);
+    // A short plan can still span a long distance (some global planners return just start and
+    // goal), and transformGlobalPlan cuts the plan down to the local moving window - poses
+    // spaced wider than that window would leave a single-pose window, which the eband optimizer
+    // rejects. So bound the spacing on every segment by the window size.
     const double window_radius = std::max(
       costmap_ros_->getCostmap()->getSizeInMetersX(),
       costmap_ros_->getCostmap()->getSizeInMetersY()) / 2.0;
-    if (window_radius > 1e-6) {
-      // half the window radius keeps at least a couple of poses inside the window at all times
-      steps = std::max(steps,
-        static_cast<int>(std::ceil(distance / (0.5 * window_radius))));
+    std::vector<double> lengths;  // of the segments between the poses of the plan
+    std::vector<int> steps;  // number of parts each segment is divided into
+    int total_steps = 0;
+    double plan_length = 0.0;
+    for (size_t i = 0; i + 1 < global_plan_.size(); ++i) {
+      const auto & from = global_plan_[i].pose.position;
+      const auto & to = global_plan_[i + 1].pose.position;
+      lengths.push_back(std::hypot(to.x - from.x, to.y - from.y));
+      steps.push_back(1);
+      if (window_radius > 1e-6) {
+        // half the window radius keeps at least a couple of poses inside the window at all times
+        steps.back() = std::max(1,
+          static_cast<int>(std::ceil(lengths.back() / (0.5 * window_radius))));
+      }
+      total_steps += steps.back();
+      plan_length += lengths.back();
     }
 
-    const double start_yaw = tf2::getYaw(start.pose.orientation);
-    const double goal_yaw = tf2::getYaw(goal.pose.orientation);
-    // shortest angular path - a naive linear interpolation of the yaw values would take the
-    // long way round whenever the two straddle +-pi
-    const double diff_yaw = angles::shortest_angular_distance(start_yaw, goal_yaw);
+    // Interpolate over at least min_poses steps, i.e. min_poses + 1 poses including both
+    // endpoints. Always divide the segment with the widest spacing further.
+    for (; total_steps < min_poses; ++total_steps) {
+      size_t widest = 0;
+      for (size_t i = 1; i < steps.size(); ++i) {
+        if (lengths[i] / steps[i] > lengths[widest] / steps[widest]) {
+          widest = i;
+        }
+      }
+      ++steps[widest];
+    }
 
     std::vector<geometry_msgs::msg::PoseStamped> interpolated;
-    interpolated.reserve(steps + 1);
-    for (int i = 0; i <= steps; ++i) {
-      const double ratio = static_cast<double>(i) / static_cast<double>(steps);
+    interpolated.reserve(total_steps + 1);
+    for (size_t i = 0; i < steps.size(); ++i) {
+      const auto & from = global_plan_[i];
+      const auto & to = global_plan_[i + 1];
+      const double from_yaw = tf2::getYaw(from.pose.orientation);
+      // shortest angular path - a naive linear interpolation of the yaw values would take the
+      // long way round whenever the two straddle +-pi
+      const double diff_yaw =
+        angles::shortest_angular_distance(from_yaw, tf2::getYaw(to.pose.orientation));
 
-      geometry_msgs::msg::Pose2D pose2D;
-      pose2D.x = start.pose.position.x + ratio * (goal.pose.position.x - start.pose.position.x);
-      pose2D.y = start.pose.position.y + ratio * (goal.pose.position.y - start.pose.position.y);
-      pose2D.theta = angles::normalize_angle(start_yaw + ratio * diff_yaw);
+      // the poses of the plan stay exactly as they are - no quaternion round trip
+      interpolated.push_back(from);
+      for (int step = 1; step < steps[i]; ++step) {
+        const double ratio = static_cast<double>(step) / static_cast<double>(steps[i]);
 
-      geometry_msgs::msg::PoseStamped pose;
-      // stamp every generated pose with the goal's frame so transformGlobalPlan can look it up
-      pose.header = goal.header;
-      Pose2DToPose(pose.pose, pose2D);
-      interpolated.push_back(pose);
+        geometry_msgs::msg::Pose2D pose2D;
+        pose2D.x = from.pose.position.x + ratio * (to.pose.position.x - from.pose.position.x);
+        pose2D.y = from.pose.position.y + ratio * (to.pose.position.y - from.pose.position.y);
+        pose2D.theta = angles::normalize_angle(from_yaw + ratio * diff_yaw);
+
+        geometry_msgs::msg::PoseStamped pose;
+        pose.header = to.header;
+        Pose2DToPose(pose.pose, pose2D);
+        interpolated.push_back(pose);
+      }
     }
-    // the final pose must remain exactly the goal - no quaternion round trip
-    interpolated.back() = goal;
+    interpolated.push_back(global_plan_.back());
 
-    // distance is logged so it is possible to see at what robot-to-goal range
+    // the length is logged so it is possible to see at what range
     // planner_server starts returning too few poses to build a band from
     RCLCPP_INFO(logger_,
-      "Plan had only %zu pose(s) - interpolated %zu poses from the robot pose to the goal "
-      "(robot-to-goal distance %.3f m)",
-      global_plan_.size(), interpolated.size(), distance);
+      "Plan had only %zu pose(s) - interpolated to %zu poses (length %.3f m)",
+      received_poses, interpolated.size(), plan_length);
     global_plan_ = interpolated;
   }
 

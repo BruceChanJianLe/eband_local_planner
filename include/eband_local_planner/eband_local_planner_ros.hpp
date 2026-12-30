@@ -184,9 +184,10 @@ namespace eband_local_planner{
         const rclcpp_lifecycle::LifecyclePublisher<nav_msgs::msg::Path>::SharedPtr & pub);
 
       /**
-       * @brief Replaces a too-short global_plan_ with a linear interpolation from the robot pose
-       * to the goal, so the optimizer gets a real band. Position is interpolated linearly, yaw
-       * along the shortest angular path. The final pose stays exactly the goal.
+       * @brief Adds poses between the poses of a too-short global_plan_, so the optimizer gets a
+       * real band. The poses of the plan stay as they are, so it keeps its corners. A plan with
+       * only the goal becomes a line from the robot pose to the goal. Position is interpolated
+       * linearly, yaw along the shortest angular path.
        * Operates on global_plan_ so the change survives the per-cycle re-transform.
        * @param min_poses minimum number of poses to hand to the optimizer
        */
@@ -216,7 +217,7 @@ namespace eband_local_planner{
       double base_max_vel_th_{1.0};
       // setPlan-side parameters - not distributed to the eband components, but read under
       // config_mutex_ as they can be changed at runtime like every other parameter
-      int min_plan_poses_{5}; ///<@brief plans shorter than this are replaced by an interpolation
+      int min_plan_poses_{5}; ///<@brief plans with fewer poses than this are filled up by interpolation
       std::mutex config_mutex_;
       rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr dyn_params_handler_;
 
