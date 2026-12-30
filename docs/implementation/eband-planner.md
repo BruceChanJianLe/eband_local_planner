@@ -20,7 +20,7 @@ This class owns exactly one thing: the current band (`std::vector<Bubble> elasti
 
 ## Band construction - `convertPlanToBand`
 
-`convertPlanToBand()` (`eband_local_planner.cpp:2164-2219`) walks the input pose list and computes a `Bubble` for each one via `calcObstacleKinematicDistance()` - see [Bubbles & the Bubble Chain](../algorithm/bubbles.md) and [Mathematical Explanation - Bubble expansion](../mathematics.md#bubble-expansion) for the cost-to-distance formula itself. If any pose's expansion comes back `0` (already in collision on the *local* costmap, even though the global planner thought it was fine), the whole conversion fails immediately - `setPlan()` propagates that failure up to `EBandPlannerROS`, which, unless unknown space is blocked, retries once after clearing the local costmap (see [ROS & Nav2 Integration](../ros-integration.md)) before giving up.
+`convertPlanToBand()` (`eband_local_planner.cpp:2164-2219`) walks the input pose list and computes a `Bubble` for each one via `calcObstacleKinematicDistance()` - see [Bubbles & the Bubble Chain](../algorithm/bubbles.md) and [Mathematical Explanation - Bubble expansion](../mathematics.md#bubble-expansion) for the cost-to-distance formula itself. If any pose's expansion comes back `0` (already in collision on the *local* costmap, even though the global planner thought it was fine), the whole conversion fails immediately - `setPlan()` propagates that failure up to `EBandPlannerROS`, which refuses the plan with `nav2_core::NoValidControl` and does not touch the costmap (see [Common Failure Cases](../failure-cases.md#plan-through-an-obstacle)).
 
 ## Refinement - `refineBand` / `removeAndFill` / `fillGap`
 
