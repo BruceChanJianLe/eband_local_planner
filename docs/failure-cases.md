@@ -24,7 +24,7 @@ The [Tuning Guide](tuning-guide.md) is organized around *behavioral* symptoms yo
 
 ## Band snapping / band breaking
 
-**Symptoms:** the controller abruptly reports `nav2_core::NoValidControl` (or, further upstream, `nav2_core::InvalidPath` from `setPlan`), often right as the robot approaches a narrow gap or a corner with a nearby obstacle.
+**Symptoms:** the controller abruptly reports `nav2_core::NoValidControl` (from `computeVelocityCommands`, or already from `setPlan`), often right as the robot approaches a narrow gap or a corner with a nearby obstacle.
 
 **Cause:** `refineBand()`/`fillGap()` ([Bubbles & the Bubble Chain - filling gaps](algorithm/bubbles.md#filling-gaps)) discovered that two adjacent bubbles don't overlap *and* couldn't insert a valid bridging bubble anywhere along the straight-line interpolation between them, because every interpolated candidate came back with an expansion at or below `eband_tiny_bubble_expansion` - i.e. there's a real obstacle sitting between them, or the corridor is narrower than the overlap requirement allows (see [Tuning Guide - narrow corridors](tuning-guide.md#robot-cannot-pass-narrow-corridors)).
 
@@ -55,9 +55,17 @@ The [Tuning Guide](tuning-guide.md) is organized around *behavioral* symptoms yo
 !!! note "Fixed: `costmap_weight` had to match `cost_scaling_factor`"
     The decay rate used to be a second setting, and with a wrong value all distances were wrong. It is now read from the inflation layer. [`costmap_weight`](parameters.md#costmap_weight) is only a fallback for a costmap without this layer.
 
+## Plan through an obstacle
+
+**Symptoms:** `setPlan` throws `nav2_core::NoValidControl` although the global planner has found a plan.
+
+**Cause:** the plan runs through an obstacle which only the local costmap shows. The plugin used to empty the local costmap and try again, and could then drive into the obstacle. Now it refuses the plan and leaves the costmap alone.
+
+**Solution:** make sure that the global costmap gets the same sensor data. An obstacle which is not there any more has to be cleared by Nav2: its default behavior tree clears the local costmap and tries again after this error. With your own behavior tree, make sure that it does so too.
+
 ## Unknown space
 
-**Symptoms:** `setPlan` throws `nav2_core::InvalidPath`, or the robot stops with `nav2_core::NoValidControl`, although no obstacle is visible in the local costmap.
+**Symptoms:** `setPlan` throws `nav2_core::NoValidControl`, or the robot stops with the same error, although no obstacle is visible in the local costmap.
 
 **Cause:** with `track_unknown_space` enabled, cells without information count as blocked. They used to count as free, so the band was planned through space no sensor had seen.
 

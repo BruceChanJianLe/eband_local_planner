@@ -58,7 +58,10 @@ A robot which is configured with `robot_radius` is checked with the inflated
 cost at its center.
 
 A plan with only the goal is accepted if the goal is inside the local costmap,
-otherwise it is refused with a `nav2_core::InvalidPath`.
+otherwise it is refused with a `nav2_core::InvalidPath`. A plan which runs
+through an obstacle of the local costmap is refused with a
+`nav2_core::NoValidControl`. The plugin does not clear the costmap, this is left
+to the behavior tree of nav2.
 
 Published topics (relative to the controller server):
 
@@ -80,7 +83,12 @@ plan and leave it only where an obstacle is too close, set for example (robot
       eband_plan_force_gain: 2.0
       eband_internal_force_gain: 0.5
       bubble_velocity_multiplier: 3.0  # the robot is slower close to obstacles, this makes up for it
+      k_prop: 2.0                      # calmer turns
 ```
+
+Use `k_prop` 2.0 only together with these settings and only in differential
+mode. With the other defaults, the robot passes crossing people less often. In
+holonomic mode it makes the robot much slower.
 
 The clearance should be at least twice the difference between the circumscribed
 and the inscribed radius of the robot. It must be smaller than what the costmap

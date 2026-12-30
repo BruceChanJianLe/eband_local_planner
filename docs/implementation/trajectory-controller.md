@@ -1,6 +1,6 @@
 # `EBandTrajectoryCtrl`
 
-Source: `include/eband_local_planner/eband_trajectory_controller.hpp`, `src/eband_trajectory_controller.cpp` (898 lines).
+Source: `include/eband_local_planner/eband_trajectory_controller.hpp`, `src/eband_trajectory_controller.cpp` (897 lines).
 
 The elastic band itself ([`EBandPlanner`](eband-planner.md)) only ever produces *shape* - a chain of bubbles with no notion of speed or timing. `EBandTrajectoryCtrl` is the layer that turns that shape into an actual `geometry_msgs/Twist` for this control cycle. It implements **two entirely different control laws**, selected by the `differential_drive` parameter (`differential_drive_hack_` internally).
 
@@ -25,7 +25,7 @@ Every numeric knob here is a real parameter - see [Parameter Reference](../param
 
 ## Holonomic mode (`differential_drive: false`)
 
-`getTwist()` (`346-687`) is the literal **virtual-mass spring-damper feedforward controller** described in [Mathematical Explanation](../mathematics.md#the-trajectory-controllers-control-law-holonomic-mode) (citing Khatib, 1986). The steps:
+`getTwist()` (`346-686`) is the literal **virtual-mass spring-damper feedforward controller** described in [Mathematical Explanation](../mathematics.md#the-trajectory-controllers-control-law-holonomic-mode) (citing Khatib, 1986). The steps:
 
 1. **Look-ahead point.** Compute `control_deviation`: the vector from the robot toward a point at radius `0.7 × current_bubble_radius` ahead along the band's polyline - handling the geometry for whether that look-ahead point falls within the current bubble-to-next segment, exactly at the boundary, or (via a cosine-rule intersection) further out along the segment after that.
 2. **Heading correction override.** If still more than `rotation_correction_threshold` from the goal, the angular component of `control_deviation` is replaced by a direct proportional heading-alignment term, and the translational component is de-rated while turning sharply (`trans_mult = max(0.01, 1 - |angular_vel| / max_vel_th)`).
@@ -36,11 +36,11 @@ Every numeric knob here is a real parameter - see [Parameter Reference](../param
 
 ## `getBubbleTargetVel` - the braking-distance recursion
 
-`getBubbleTargetVel()` (`690-747`) computes, for a given bubble, the fastest speed the robot could be going and still stop within that bubble's free space: $v_{\max} = \sqrt{2 \cdot r \cdot a_{\max}}$ (`max_acceleration`). If the *next* bubble's center is still inside the current bubble's radius (the band is locally tight), it recurses into the next bubble's own limit and adds a braking margin on top - so the speed limit accounts for upcoming narrowing, not just the bubble the robot happens to be in right now. See [Mathematical Explanation - Braking-distance speed limit](../mathematics.md#braking-distance-speed-limit).
+`getBubbleTargetVel()` (`689-746`) computes, for a given bubble, the fastest speed the robot could be going and still stop within that bubble's free space: $v_{\max} = \sqrt{2 \cdot r \cdot a_{\max}}$ (`max_acceleration`). If the *next* bubble's center is still inside the current bubble's radius (the band is locally tight), it recurses into the next bubble's own limit and adds a braking margin on top - so the speed limit accounts for upcoming narrowing, not just the bubble the robot happens to be in right now. See [Mathematical Explanation - Braking-distance speed limit](../mathematics.md#braking-distance-speed-limit).
 
 ## `limitTwist` - the final safety clamp
 
-`limitTwist()` (`842-895`) enforces, in order: overall linear speed ceiling (scaling angular proportionally to "keep the relationship" between them), a minimum linear speed floor, an angular speed ceiling (scaling linear proportionally), a minimum angular speed floor, and - if the commanded linear speed is below `in_place_trans_vel` - treats the command as "wants to rotate in place" and zeroes the linear components entirely while enforcing `min_in_place_vel_th` on the angular component.
+`limitTwist()` (`841-894`) enforces, in order: overall linear speed ceiling (scaling angular proportionally to "keep the relationship" between them), a minimum linear speed floor, an angular speed ceiling (scaling linear proportionally), a minimum angular speed floor, and - if the commanded linear speed is below `in_place_trans_vel` - treats the command as "wants to rotate in place" and zeroes the linear components entirely while enforcing `min_in_place_vel_th` on the angular component.
 
 !!! note "Fixed bug: division by zero on a genuine zero-translation command"
     The minimum-linear-speed enforcement used to unconditionally compute `min_vel_lin / lin_speed` - including when `lin_speed` was exactly `0.0` (a perfectly valid "please just rotate in place" command), producing `inf`/`nan` that then corrupted the twist. The fix guards that division behind `lin_speed > 1e-9`, so a genuine zero-translation command now correctly stays zero. See [Common Failure Cases](../failure-cases.md).

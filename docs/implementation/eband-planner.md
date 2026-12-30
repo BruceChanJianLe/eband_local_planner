@@ -1,6 +1,6 @@
 # `EBandPlanner`
 
-Source: `include/eband_local_planner/eband_local_planner.hpp`, `src/eband_local_planner.cpp` (2247 lines - the bulk of the algorithm lives here).
+Source: `include/eband_local_planner/eband_local_planner.hpp`, `src/eband_local_planner.cpp` (2249 lines - the bulk of the algorithm lives here).
 
 This class owns exactly one thing: the current band (`std::vector<Bubble> elastic_band_`) and the logic to build, verify, and optimize it. It never publishes anything or talks to `tf`/lifecycle machinery directly - that's [`EBandPlannerROS`](ros-wrapper.md)'s job.
 
@@ -20,27 +20,27 @@ This class owns exactly one thing: the current band (`std::vector<Bubble> elasti
 
 ## Band construction - `convertPlanToBand`
 
-`convertPlanToBand()` (`eband_local_planner.cpp:2162-2217`) walks the input pose list and computes a `Bubble` for each one via `calcObstacleKinematicDistance()` - see [Bubbles & the Bubble Chain](../algorithm/bubbles.md) and [Mathematical Explanation - Bubble expansion](../mathematics.md#bubble-expansion) for the cost-to-distance formula itself. If any pose's expansion comes back `0` (already in collision on the *local* costmap, even though the global planner thought it was fine), the whole conversion fails immediately - `setPlan()` propagates that failure up to `EBandPlannerROS`, which, unless unknown space is blocked, retries once after clearing the local costmap (see [ROS & Nav2 Integration](../ros-integration.md)) before giving up.
+`convertPlanToBand()` (`eband_local_planner.cpp:2164-2219`) walks the input pose list and computes a `Bubble` for each one via `calcObstacleKinematicDistance()` - see [Bubbles & the Bubble Chain](../algorithm/bubbles.md) and [Mathematical Explanation - Bubble expansion](../mathematics.md#bubble-expansion) for the cost-to-distance formula itself. If any pose's expansion comes back `0` (already in collision on the *local* costmap, even though the global planner thought it was fine), the whole conversion fails immediately - `setPlan()` propagates that failure up to `EBandPlannerROS`, which, unless unknown space is blocked, retries once after clearing the local costmap (see [ROS & Nav2 Integration](../ros-integration.md)) before giving up.
 
 ## Refinement - `refineBand` / `removeAndFill` / `fillGap`
 
-`refineBand()` (`737-776`) is a divide-and-conquer recursion over the whole band, via `removeAndFill()` (`779-939`):
+`refineBand()` (`739-778`) is a divide-and-conquer recursion over the whole band, via `removeAndFill()` (`781-941`):
 
 - If the two ends of a sub-interval already overlap, everything strictly between them is redundant and gets erased.
 - Otherwise it splits at the midpoint and recurses on both halves; after both halves succeed, it re-checks whether the bubbles just inside the split point can also be merged away.
-- If two adjacent bubbles neither overlap nor have anything between them, that's a genuine gap, handled by `fillGap()` (`942-1083`) - see [Bubbles & the Bubble Chain - Filling gaps](../algorithm/bubbles.md#filling-gaps) for the recursive-bisection description. `fillGap()` failing (an obstacle sits at an interpolated midpoint) is what makes the whole band "broken" - see [Common Failure Cases](../failure-cases.md#band-snapping-band-breaking).
+- If two adjacent bubbles neither overlap nor have anything between them, that's a genuine gap, handled by `fillGap()` (`944-1085`) - see [Bubbles & the Bubble Chain - Filling gaps](../algorithm/bubbles.md#filling-gaps) for the recursive-bisection description. `fillGap()` failing (an obstacle sits at an interpolated midpoint) is what makes the whole band "broken" - see [Common Failure Cases](../failure-cases.md#band-snapping-band-breaking).
 
-`interpolateBubbles()` (`1951-1992`) computes the actual midpoint used by `fillGap`: straight averaging for x/y/z, and the geodesic (`angles::normalize_angle`) midpoint for yaw. A code comment flags this as a simplification - a real spline or kinematically-aware interpolation was considered but never implemented, so gap-filling is always a straight-line guess, not a curve that respects the robot's turning radius.
+`interpolateBubbles()` (`1953-1994`) computes the actual midpoint used by `fillGap`: straight averaging for x/y/z, and the geodesic (`angles::normalize_angle`) midpoint for yaw. A code comment flags this as a simplification - a real spline or kinematically-aware interpolation was considered but never implemented, so gap-filling is always a straight-line guess, not a curve that respects the robot's turning radius.
 
 ## Forces - `getForcesAt` / `calcInternalForces` / `calcExternalForces` / `suppressTangentialForces`
 
 These functions implement the formulas in [Mathematical Explanation](../mathematics.md), and `addPlanForce()` the one in the [Parameter Reference](../parameters.md#eband_plan_force_gain):
 
-- `calcInternalForces()` (`1629-1704`) - the normalized-neighbor-pull formula.
-- `calcExternalForces()` (`1707-1848`) - the six-point finite-difference gradient sample (edges at `center ± expansion` in x, y, and yaw).
-- `suppressTangentialForces()` (`1894-1946`) - the vector-rejection that discards the along-path component.
-- `addPlanForce()` (`1851-1891`) - adds the pull towards the global plan, if `eband_plan_force_gain` and `eband_obstacle_clearance` are set.
-- `getForcesAt()` (`1589-1626`) is the thin wrapper that calls the first two, adds them together and then applies the other two.
+- `calcInternalForces()` (`1631-1706`) - the normalized-neighbor-pull formula.
+- `calcExternalForces()` (`1709-1850`) - the six-point finite-difference gradient sample (edges at `center ± expansion` in x, y, and yaw).
+- `suppressTangentialForces()` (`1896-1948`) - the vector-rejection that discards the along-path component.
+- `addPlanForce()` (`1853-1893`) - adds the pull towards the global plan, if `eband_plan_force_gain` and `eband_obstacle_clearance` are set.
+- `getForcesAt()` (`1591-1628`) is the thin wrapper that calls the first two, adds them together and then applies the other two.
 
 `calcInternalForces()` and `suppressTangentialForces()` return early when `band.size() <= 2`, and so do `modifyBandArtificialForce()` and `applyForces()` - a band of just start+goal has no interior bubbles to push around.
 
@@ -51,10 +51,10 @@ These functions implement the formulas in [Mathematical Explanation](../mathemat
 
 Covered in full, formula-first, in [The Optimization Loop](../algorithm/optimization-loop.md) and [Mathematical Explanation](../mathematics.md#applying-a-force-the-adaptive-step). The code-level structure:
 
-- `optimizeBand(std::vector<Bubble>&)` (`454-541`) - the outer loop: recompute every expansion, `refineBand`, then `num_optim_iterations_` repetitions of `modifyBandArtificialForce` + `refineBand`.
-- `modifyBandArtificialForce()` (`1088-1242`) - one forward sweep (index 1 → size-2) then one backward sweep (size-2 → 1) over interior bubbles, calling `applyForces` on each.
-- `applyForces()` (`1245-1452`) - moves one bubble by `expansion * force`, checks the result isn't in collision, checks connectivity to both neighbors is still satisfiable, and (if the move overshot) calls into `moveApproximateEquilibrium()`.
-- `moveApproximateEquilibrium()` (`1455-1586`) - the bounded bisection search described in [Mathematical Explanation](../mathematics.md#equilibrium-approximation-bounded-bisection).
+- `optimizeBand(std::vector<Bubble>&)` (`456-543`) - the outer loop: recompute every expansion, `refineBand`, then `num_optim_iterations_` repetitions of `modifyBandArtificialForce` + `refineBand`.
+- `modifyBandArtificialForce()` (`1090-1244`) - one forward sweep (index 1 → size-2) then one backward sweep (size-2 → 1) over interior bubbles, calling `applyForces` on each.
+- `applyForces()` (`1247-1454`) - moves one bubble by `expansion * force`, checks the result isn't in collision, checks connectivity to both neighbors is still satisfiable, and (if the move overshot) calls into `moveApproximateEquilibrium()`.
+- `moveApproximateEquilibrium()` (`1457-1588`) - the bounded bisection search described in [Mathematical Explanation](../mathematics.md#equilibrium-approximation-bounded-bisection).
 
 !!! note "Fixed bug: force-magnitude computation"
     Both `applyForces` and `moveApproximateEquilibrium` need to compare the *magnitude* of the old and new force to decide whether an overshoot is "significant." The original code computed that magnitude as `sqrt(F.x² + F.x² + Torque.z²)` - the `F.y` term was accidentally a second copy of `F.x`. This ROS2 port fixed it to the correct `sqrt(F.x² + F.y² + Torque.z²)`. Before the fix, the overshoot-significance test systematically double-weighted the x-component of force while ignoring y entirely, biasing which axis "won" the significance check. See [Common Failure Cases](../failure-cases.md) and [Code References](../code-references.md) for the full list of bugs fixed during the port.

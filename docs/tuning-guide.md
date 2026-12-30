@@ -9,6 +9,8 @@ This page is organized by symptom, not by parameter - start with what your robot
 1. **In the band's own shape** - if `eband_internal_force_gain` and `eband_external_force_gain` are both large (even if their ratio looks reasonable), the *absolute* force magnitudes get large, and the fixed, small `num_iterations_eband_optimization` budget isn't enough for the bisection-based equilibrium search to actually settle a bubble before the sweep moves on - you'll see individual bubbles visibly jittering between cycles.
 2. **In the trajectory controller** (holonomic mode only) - `k_prop`/`k_damp`/`virtual_mass` form a classic spring-mass-damper system; a `k_prop`-to-`k_damp` ratio pushed too high (underdamped) produces textbook velocity overshoot-and-correct oscillation.
 
+In differential mode, a turn command which jitters or overshoots because the robot reacts late can be calmed with a `k_prop` of 2.0, but only together with [the settings to follow the global plan](#robot-deviates-from-global-path).
+
 **Relevant parameters:** [`eband_internal_force_gain`](parameters.md#eband_internal_force_gain), [`eband_external_force_gain`](parameters.md#eband_external_force_gain), [`num_iterations_eband_optimization`](parameters.md#num_iterations_eband_optimization), [`k_prop`](parameters.md#k_prop), [`k_damp`](parameters.md#k_damp), [`virtual_mass`](parameters.md#virtual_mass).
 
 **Expected tradeoffs:** lowering both force gains (keeping their ratio) reduces oscillation but also reduces how strongly the band reacts to new obstacles at all; raising `num_iterations_eband_optimization` fixes it "for free" in CPU-cheap terms but costs more per-cycle compute. In holonomic mode, increasing `k_damp` relative to `k_prop` (more damping) trades oscillation for a sluggish, slower-to-react response.
@@ -55,6 +57,11 @@ This page is organized by symptom, not by parameter - start with what your robot
 **Relevant parameters:** [`eband_internal_force_gain`](parameters.md#eband_internal_force_gain) (lower it to keep the band closer to the global path's original shape), [`eband_obstacle_clearance`](parameters.md#eband_obstacle_clearance) and [`eband_plan_force_gain`](parameters.md#eband_plan_force_gain) (set both to follow the plan and to leave it only close to obstacles), and in differential mode `bubble_velocity_multiplier`.
 
 **Example:** for a robot of 0.38 m x 0.49 m at 0.5 m/s, a clearance of 0.3, a plan force gain of 2.0, an internal force gain of 0.5 and a `bubble_velocity_multiplier` of 3.0. In a simulation with a route 0.8 m beside a wall, the largest distance from the route beside the wall dropped from 0.31 m to 0.05 m.
+
+In differential mode, add a [`k_prop`](parameters.md#k_prop) of 2.0. In a simulation of a robot which reacts 0.3 s late, 46 instead of 11 of 60 runs through a doorway succeeded, and the turn command jittered half as much. Two limits:
+
+- Only together with the settings above. With the other defaults, 39 instead of 46 of 60 runs with a crossing person succeeded.
+- Not in holonomic mode. The speed is proportional to `k_prop` / `k_damp` there, and the robot needed up to twice the time.
 
 **Expected tradeoffs:** the robot passes obstacles as closely as the plan does, so the global planner has to keep the distance you want, and it drives slower there because the speed follows the bubble radius. Corners are still rounded, by about 0.3 m in the same simulation. If you need the local planner to *never* deviate from a globally-chosen route, an elastic-band-style planner is the wrong tool.
 
