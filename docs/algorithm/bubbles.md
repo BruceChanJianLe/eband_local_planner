@@ -16,7 +16,7 @@ That's it - a pose, and a radius. There's no velocity, no curvature, no timing i
 
 ## Where the radius comes from
 
-The expansion isn't a fixed robot-size constant - it's a **per-pose measurement of local free space**, recomputed from the costmap every time a bubble is created or moved. That happens in `calcObstacleKinematicDistance()` (`eband_local_planner.cpp:2096-2157`):
+The expansion isn't a fixed robot-size constant - it's a **per-pose measurement of local free space**, recomputed from the costmap every time a bubble is created or moved. That happens in `calcObstacleKinematicDistance()` (`eband_local_planner.cpp:2098-2159`):
 
 1. Convert the bubble's `(x, y)` into a costmap cell.
 2. Read that cell's cost.
@@ -42,11 +42,11 @@ The reason the expansion matters so much (beyond just "how big to draw the circl
 
 ## From a path to a bubble chain
 
-`EBandPlanner::convertPlanToBand()` (`eband_local_planner.cpp:2162-2217`) is the entry point: it takes the raw `nav_msgs/Path`-style list of poses from the global planner, and for every pose computes a bubble (pose unchanged, expansion computed as above). If *any* pose in the input plan turns out to have zero expansion - i.e. the global plan itself passes through a cell the local costmap considers occupied - the whole conversion fails immediately. This is deliberate: the elastic band never tries to "fix" a plan that starts in collision; it reports failure so nav2 can try replanning instead ([Common Failure Cases](../failure-cases.md) covers this in more depth).
+`EBandPlanner::convertPlanToBand()` (`eband_local_planner.cpp:2164-2219`) is the entry point: it takes the raw `nav_msgs/Path`-style list of poses from the global planner, and for every pose computes a bubble (pose unchanged, expansion computed as above). If *any* pose in the input plan turns out to have zero expansion - i.e. the global plan itself passes through a cell the local costmap considers occupied - the whole conversion fails immediately. This is deliberate: the elastic band never tries to "fix" a plan that starts in collision; it reports failure so nav2 can try replanning instead ([Common Failure Cases](../failure-cases.md) covers this in more depth).
 
 ## What makes two bubbles "connected"
 
-A raw list of bubbles, one per input waypoint, usually isn't dense enough on its own - global plans can have long straight segments with sparse waypoints, or short ones with tightly-packed waypoints. The band needs a consistent notion of *"is this chain actually gap-free?"*, and that's the **overlap test**, `checkOverlap()` (`eband_local_planner.cpp:1995-2020`):
+A raw list of bubbles, one per input waypoint, usually isn't dense enough on its own - global plans can have long straight segments with sparse waypoints, or short ones with tightly-packed waypoints. The band needs a consistent notion of *"is this chain actually gap-free?"*, and that's the **overlap test**, `checkOverlap()` (`eband_local_planner.cpp:1997-2022`):
 
 ```cpp
 distance = calcBubbleDistance(bubble1, bubble2);   // straight-line, x/y only
@@ -60,7 +60,7 @@ overlapping = distance < min_bubble_overlap_ * (bubble1.expansion + bubble2.expa
 
 ## Filling gaps
 
-When `refineBand()` (`eband_local_planner.cpp:737-776`) finds two adjacent bubbles that fail the overlap test, it doesn't just declare failure - it tries to **bisect the gap**. `fillGap()` (`eband_local_planner.cpp:942-1083`) interpolates a new bubble exactly at the midpoint between the two (position-wise: simple averaging; heading-wise: the geodesic midpoint angle), computes *its* expansion from the costmap, and recurses into the two half-gaps this creates - left-to-midpoint and midpoint-to-right - until every adjacent pair overlaps.
+When `refineBand()` (`eband_local_planner.cpp:739-778`) finds two adjacent bubbles that fail the overlap test, it doesn't just declare failure - it tries to **bisect the gap**. `fillGap()` (`eband_local_planner.cpp:944-1085`) interpolates a new bubble exactly at the midpoint between the two (position-wise: simple averaging; heading-wise: the geodesic midpoint angle), computes *its* expansion from the costmap, and recurses into the two half-gaps this creates - left-to-midpoint and midpoint-to-right - until every adjacent pair overlaps.
 
 ```mermaid
 flowchart TB

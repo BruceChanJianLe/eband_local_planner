@@ -55,15 +55,17 @@ Each entry follows the same template: **what it is**, **default**, **source**, *
 
 ## Control law gains (holonomic mode)
 
-These only matter when `differential_drive: false` (see [`EBandTrajectoryCtrl` - Holonomic mode](implementation/trajectory-controller.md#holonomic-mode-differential_drive-false)); for the default diff-drive mode, skip to the next section.
+Except for `k_prop`, which is also the turning gain in differential mode, these only matter when `differential_drive: false` (see [`EBandTrajectoryCtrl` - Holonomic mode](implementation/trajectory-controller.md#holonomic-mode-differential_drive-false)); for the default diff-drive mode, skip to the next section.
 
 <a id="k_prop"></a>
-??? note "`k_prop` - default `4.0` - `getTwist()` (`k_p_`)"
+??? note "`k_prop` - default `4.0` - `getTwist()`, `getTwistDifferentialDrive()` (`k_p_`)"
     **Math meaning:** the proportional (spring stiffness) gain in $\vec{v}_{\text{desired}} = (k_p/k_\nu)\vec{e}$ - see [Mathematical Explanation](mathematics.md#the-trajectory-controllers-control-law-holonomic-mode).
 
-    **Practical effect:** higher `k_prop` (relative to `k_damp`) makes the equilibrium velocity larger for the same positional error - the robot tries to close the gap to the band faster.
+    **Practical effect:** higher `k_prop` (relative to `k_damp`) makes the equilibrium velocity larger for the same positional error - the robot tries to close the gap to the band faster. In differential mode it is the gain from the heading error to the turn command.
 
-    **Recommended range:** 2.0 - 8.0, kept in a roughly 1:1 to 1.5:1 ratio with `k_damp` - pushing this ratio too far in either direction is the single biggest cause of oscillation in holonomic mode (see [Tuning Guide - robot oscillates](tuning-guide.md#robot-oscillates)).
+    **Recommended range:** in differential mode 2.0 together with [the settings to follow the global plan](tuning-guide.md#robot-deviates-from-global-path), otherwise the default. In holonomic mode 2.0 - 8.0, kept in a roughly 1:1 to 1.5:1 ratio with `k_damp` - pushing this ratio too far in either direction is the single biggest cause of oscillation in holonomic mode (see [Tuning Guide - robot oscillates](tuning-guide.md#robot-oscillates)).
+
+    **Common mistake:** setting 2.0 in holonomic mode without lowering `k_damp`. The speed there is proportional to `k_prop` / `k_damp`, so the robot gets much slower.
 
 <a id="k_damp"></a>
 ??? note "`k_damp` - default `3.5` - `getTwist()` (`k_nu_`)"
