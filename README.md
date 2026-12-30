@@ -57,6 +57,10 @@ the controller throws a `nav2_core::PlannerException`, so nav2 stops the robot.
 A robot which is configured with `robot_radius` is checked with the inflated
 cost at its center.
 
+A plan which runs through an obstacle of the local costmap is refused with a
+`nav2_core::PlannerException`. The plugin does not clear the costmap, this is
+left to the behavior tree of nav2.
+
 Published topics (relative to the controller server):
 
 * `eband/global_plan` (`nav_msgs/Path`) - the refined elastic-band plan
@@ -81,7 +85,8 @@ plan and leave it only where an obstacle is too close, set for example (robot
 ```
 
 Use `k_prop` 2.0 only together with these settings and only in differential
-mode. In holonomic mode it makes the robot much slower.
+mode. With the other defaults, the robot passes crossing people less often. In
+holonomic mode it makes the robot much slower.
 
 The clearance should be at least twice the difference between the circumscribed
 and the inscribed radius of the robot. It must be smaller than what the costmap
