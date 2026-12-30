@@ -1527,6 +1527,7 @@
     class EBandPlanner {
         +initialize()
         +setPlan(vector~PoseStamped~) bool
+        +setReferencePlan(vector~PoseStamped~)
         +addFrames(poses, position) bool
         +optimizeBand() bool
         +getBand() vector~Bubble~
@@ -1588,7 +1589,7 @@
 <h2 id="data-structures">Data structures<a class="headerlink" href="#data-structures" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong><code>Bubble</code></strong> (<code>conversions_and_types.hpp:68-72</code>) - a pose plus a radius. See <a href="../algorithm/bubbles/">Bubbles &amp; the Bubble Chain</a>.</li>
-<li><strong><code>EBandConfig</code></strong> (<code>conversions_and_types.hpp:77-116</code>) - a plain struct holding all ~28 tunable parameters with their defaults, replacing what used to be a ROS1 <code>dynamic_reconfigure</code> generated config. <code>EBandPlannerROS</code> owns the single source-of-truth instance (<code>config_</code>) and pushes copies into the other three classes via <code>distributeParameters()</code> whenever a parameter changes.</li>
+<li><strong><code>EBandConfig</code></strong> (<code>conversions_and_types.hpp:77-118</code>) - a plain struct holding all tunable parameters with their defaults, replacing what used to be a ROS1 <code>dynamic_reconfigure</code> generated config. <code>EBandPlannerROS</code> owns the single source-of-truth instance (<code>config_</code>) and pushes copies into the other three classes via <code>distributeParameters()</code> whenever a parameter changes.</li>
 <li><strong><code>std::vector&lt;Bubble&gt;</code></strong> is the band itself - no dedicated "Band" class, just a vector, manipulated directly by <code>EBandPlanner</code>'s private methods.</li>
 </ul>
 <h2 id="the-per-cycle-update-end-to-end">The per-cycle update, end to end<a class="headerlink" href="#the-per-cycle-update-end-to-end" title="Permanent link">&para;</a></h2>
@@ -1602,6 +1603,7 @@
     ROS-&gt;&gt;ROS: transform pose into costmap global frame
     ROS-&gt;&gt;EBP: addFrames({robot_pose}, add_front)
     ROS-&gt;&gt;ROS: transformGlobalPlan() - recompute moving window
+    ROS-&gt;&gt;EBP: setReferencePlan(transformed plan)
     ROS-&gt;&gt;EBP: addFrames(newly visible plan slice, add_back)
     ROS-&gt;&gt;EBP: optimizeBand()
     EBP--&gt;&gt;ROS: refined band (or failure)

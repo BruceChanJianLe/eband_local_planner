@@ -1631,7 +1631,7 @@
 
 
 <h1 id="parameter-reference">Parameter Reference<a class="headerlink" href="#parameter-reference" title="Permanent link">&para;</a></h1>
-<p>Every parameter lives in the <code>EBandConfig</code> struct (<code>conversions_and_types.hpp:77-116</code>), is declared with its default in <code>EBandPlannerROS::loadParameters()</code> (<code>eband_local_planner_ros.cpp:102-159</code>), and can be changed at runtime via <code>ros2 param set</code> (all of them are wired into <code>dynamicParametersCallback</code>). They're grouped below the same way the underlying control law groups them, not alphabetically - read a group together and the parameters make more sense as a set.</p>
+<p>Every parameter lives in the <code>EBandConfig</code> struct (<code>conversions_and_types.hpp:77-118</code>), is declared with its default in <code>EBandPlannerROS::loadParameters()</code> (<code>eband_local_planner_ros.cpp:102-161</code>), and can be changed at runtime via <code>ros2 param set</code> (all of them are wired into <code>dynamicParametersCallback</code>). They're grouped below the same way the underlying control law groups them, not alphabetically - read a group together and the parameters make more sense as a set.</p>
 <p>Each entry follows the same template: <strong>what it is</strong>, <strong>default</strong>, <strong>source</strong>, <strong>what it means mathematically</strong>, <strong>what it does to robot behavior in practice</strong>, <strong>a realistic range</strong>, and <strong>the mistake people actually make with it</strong>.</p>
 <h2 id="goal-tolerance-velocity-bounds">Goal tolerance &amp; velocity bounds<a class="headerlink" href="#goal-tolerance-velocity-bounds" title="Permanent link">&para;</a></h2>
 <details class="note">
@@ -1778,6 +1778,22 @@
 <p><strong>Math meaning:</strong> <span class="arithmatex">\(k_e\)</span>, the gain on the finite-difference obstacle-distance gradient - see <a href="../mathematics/#external-force">Mathematical Explanation - External force</a>.</p>
 <p><strong>Practical effect:</strong> the "how strongly does the band avoid obstacles" knob. Too high relative to <code>eband_internal_force_gain</code> and the band hugs the <em>far</em> side of every corridor/doorway away from the nearest wall, sometimes overshooting into the opposite wall; too low and the band cuts corners or drifts uncomfortably close to obstacles.</p>
 <p><strong>Recommended range:</strong> 1.0 - 4.0. See <a href="../tuning-guide/#robot-hugs-walls">Tuning Guide - robot hugs walls</a> and the <a href="../playground/obstacle-repulsion/">Obstacle Repulsion playground</a>.</p>
+</details>
+<p><a id="eband_obstacle_clearance"></a></p>
+<details class="note">
+<summary><code>eband_obstacle_clearance</code> - default <code>0.0</code> m (off) - <code>calcExternalForces()</code></summary>
+<p><strong>Math meaning:</strong> <span class="arithmatex">\(c\)</span> in the factor <span class="arithmatex">\(\max(0, 1 - r/c)\)</span> on the external force, where <span class="arithmatex">\(r\)</span> is the bubble radius: the distance from the obstacle to the <em>inscribed circle</em> of the robot, not to its center. The push is zero from <span class="arithmatex">\(c\)</span> on and grows steadily to its full strength at contact. With <code>0.0</code> the factor is always one.</p>
+<p><strong>Practical effect:</strong> obstacles further away than this no longer move the band. Use it together with <code>eband_plan_force_gain</code> to stay on the global plan, see <a href="../tuning-guide/#robot-deviates-from-global-path">Tuning Guide - robot deviates from global path</a>.</p>
+<p><strong>Recommended range:</strong> at least twice the difference between the circumscribed and the inscribed radius of the robot, because the bubbles do not know its corners. For example 0.3 for a robot of 0.38 m x 0.49 m.</p>
+<p><strong>Common mistake:</strong> a clearance larger than what the costmap can show, which is the smaller one of <code>inflation_radius</code> minus the inscribed radius and <span class="arithmatex">\(\ln(252)\)</span> / <code>cost_scaling_factor</code>. The push then does not reach zero in free space next to the inflated area. A warning is printed when the parameters are set.</p>
+</details>
+<p><a id="eband_plan_force_gain"></a></p>
+<details class="note">
+<summary><code>eband_plan_force_gain</code> - default <code>0.0</code> (off) - <code>addPlanForce()</code></summary>
+<p><strong>Math meaning:</strong> <span class="arithmatex">\(k_p\)</span> in a force of <span class="arithmatex">\(k_p \, d / r\)</span> towards the closest point on the segments of the global plan, at distance <span class="arithmatex">\(d\)</span> from a bubble of radius <span class="arithmatex">\(r\)</span>. It is limited to <span class="arithmatex">\(k_e \min(1, r/c)\)</span>, with the external gain <span class="arithmatex">\(k_e\)</span> and the clearance <span class="arithmatex">\(c\)</span>, so it vanishes at an obstacle, where the push is strongest.</p>
+<p><strong>Practical effect:</strong> pulls the band back to the plan. It needs <code>eband_obstacle_clearance</code>: without a clearance there is no pull. It works against <code>eband_internal_force_gain</code>, which cuts corners. The band does not settle exactly on the plan, but stays within about 1 to 3 cm of it in the simulation.</p>
+<p><strong>Recommended range:</strong> 1.0 - 3.0, with <code>eband_internal_force_gain</code> at 0.5.</p>
+<p><strong>Common mistake:</strong> setting it without <code>eband_obstacle_clearance</code>. It then has no effect.</p>
 </details>
 <p><a id="num_iterations_eband_optimization"></a></p>
 <details class="note">

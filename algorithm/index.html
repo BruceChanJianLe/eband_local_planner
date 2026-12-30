@@ -1580,12 +1580,13 @@
 <p>Every <em>interior</em> bubble (not the first or last - those are pinned to the robot's current pose and the goal) has a net force acting on it, made of two components:</p>
 <ul>
 <li><strong>Internal force</strong> - pulls the bubble toward the midpoint of its two neighbors. This is the "tension" from <a href="../motivation/">Motivation</a>: it's what straightens out unnecessary wiggles.</li>
-<li><strong>External force</strong> - pushes the bubble away from whichever obstacle is closest, strongest when the bubble is small (close to an obstacle) and vanishing once the bubble is comfortably large (far from anything).</li>
+<li><strong>External force</strong> - pushes the bubble away from whichever obstacle is closest, everywhere in the inflated area, and vanishes once comfortably far from any obstacle.</li>
 </ul>
 <pre class="mermaid"><code>flowchart TB
     Prev(("prev bubble")) --&gt;|"pulls toward"| Curr(("this bubble"))
     Next(("next bubble")) --&gt;|"pulls toward"| Curr
     Obs["nearby obstacle"] --&gt;|"pushes away"| Curr</code></pre>
+<p>An optional third force pulls the band <a href="forces/#plan-force-back-to-the-route-optional">back to the global plan</a>. It is off by default.</p>
 <p>These forces are computed for every interior bubble, added together, and - after removing the part of the force that would just slide the bubble <em>along</em> the path direction (which wouldn't change the path's shape at all) - used to nudge the bubble to a new position. See <a href="forces/">Internal &amp; External Forces</a> for the intuition and <a href="../mathematics/">Mathematical Explanation</a> for the exact formulas.</p>
 <h2 id="4-the-optimization-loop">4. The optimization loop<a class="headerlink" href="#4-the-optimization-loop" title="Permanent link">&para;</a></h2>
 <p>Nudging every bubble once isn't enough - moving one bubble changes the forces on its neighbors. So the planner sweeps across the whole chain <strong>forward, then backward</strong>, and repeats that sweep a small, fixed number of times per control cycle (<code>num_iterations_eband_optimization</code>, default 3). After every sweep it also re-checks that all bubbles are still connected, closing any gaps that opened up.</p>

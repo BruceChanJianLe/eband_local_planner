@@ -783,6 +783,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#plan-force-back-to-the-route-optional" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plan force - "back to the route" (optional)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#combining-and-filtering-the-forces" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1567,6 +1578,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#plan-force-back-to-the-route-optional" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plan force - "back to the route" (optional)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#combining-and-filtering-the-forces" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1614,7 +1636,7 @@
 
 
 <h1 id="internal-external-forces">Internal &amp; External Forces<a class="headerlink" href="#internal-external-forces" title="Permanent link">&para;</a></h1>
-<p>Every interior bubble in the band (not the first or last - those are pinned to the robot's current pose and the goal) has a net force computed for it every optimization pass. That force has two components, computed independently and then added together.</p>
+<p>Every interior bubble in the band (not the first or last - those are pinned to the robot's current pose and the goal) has a net force computed for it every optimization pass. That force has two components, computed independently and then added together. A third one, which pulls the band back to the global plan, is off by default.</p>
 <h2 id="internal-force-straighten-out">Internal force - "straighten out"<a class="headerlink" href="#internal-force-straighten-out" title="Permanent link">&para;</a></h2>
 <p>Picture a bubble with two neighbors, one on each side along the path. The internal force pulls it toward both of them at once:</p>
 <pre class="mermaid"><code>flowchart LR
@@ -1623,20 +1645,23 @@
 <p>If bubble <em>i</em> is sitting exactly at the midpoint of its two neighbors, the two pulls cancel and the internal force is zero - the local segment is already straight. If it's off to one side (a kink), the two pulls don't cancel, and the net force nudges it back toward the midpoint. Repeated over the whole chain, this is exactly what "tension in a rubber band" looks like: any local zig-zag gets ironed out.</p>
 <p>The one detail worth calling out (covered precisely in <a href="../../mathematics/#internal-force">Mathematical Explanation</a>): the pull toward each neighbor is <strong>normalized to a fixed strength</strong>, scaled only by the <code>eband_internal_force_gain</code> parameter - a neighbor twice as far away doesn't pull twice as hard. This keeps the tension term well-behaved regardless of how sparse or dense the bubbles along that stretch happen to be.</p>
 <h2 id="external-force-stay-away-from-obstacles">External force - "stay away from obstacles"<a class="headerlink" href="#external-force-stay-away-from-obstacles" title="Permanent link">&para;</a></h2>
-<p>The external force pushes a bubble away from whatever obstacle is closest to it, and its strength depends entirely on how close that obstacle already is:</p>
+<p>The external force pushes a bubble away from whatever obstacle is closest to it, everywhere in the inflated area:</p>
 <pre class="mermaid"><code>flowchart LR
-    Obs["Obstacle"] --&gt;|"strong push&lt;br/&gt;(small bubble)"| B1(("bubble&lt;br/&gt;near obstacle"))
-    Obs -.-&gt;|"weak push&lt;br/&gt;(large bubble)"| B2(("bubble&lt;br/&gt;far from obstacle"))</code></pre>
-<p>Mechanically, this is computed as a <strong>gradient</strong>: the planner samples the distance-to-obstacle field at the bubble's own edges (a little to the left, a little to the right, a little up, a little down - using the bubble's <em>own current expansion</em> as the sample offset) and pushes toward whichever direction the distance is <em>increasing</em> fastest. Near an obstacle, that gradient is steep (cost rises sharply as you back away), so the push is strong. Far from anything, the field has flattened out and the push fades to nearly nothing - which matches the earlier intuition that "wide open bubbles don't need to be pushed anywhere."</p>
+    Obs["Obstacle"] --&gt;|"push"| B1(("bubble in the&lt;br/&gt;inflated area"))
+    Obs -.-&gt;|"no push"| B2(("bubble far&lt;br/&gt;outside of it"))</code></pre>
+<p>Mechanically, this is computed as a <strong>gradient</strong>: the planner samples the distance-to-obstacle field at the bubble's own edges (a little to the left, a little to the right, a little up, a little down - using the bubble's <em>own current expansion</em> as the sample offset) and pushes toward whichever direction the distance is <em>increasing</em> fastest. The field is a distance in metres, so beside a wall its slope is about one everywhere in the inflated area: the push at the edge of that area is about as strong as right beside the wall. Because the samples are one bubble radius away from the center, it even starts a little outside. Far from anything the field is flat and there is no push.</p>
 <p>The strength of this whole effect scales with <code>eband_external_force_gain</code>.</p>
+<p>With <code>eband_obstacle_clearance</code> set, the push is multiplied with a factor which is zero while the obstacle is at least that far away from the inscribed circle of the robot, and grows steadily to one at contact.</p>
 <div class="admonition note">
 <p class="admonition-title">Known limitation: force isn't continuous at the edge of the influence region</p>
-<p>A costmap's inflation layer only decays cost out to a finite radius - beyond that, cost (and therefore the recovered "distance") is treated as flat/maximal. The external-force gradient computation doesn't specially correct for the fact that the field has a sharp edge there, so a bubble sitting exactly at that boundary can see a small discontinuity in force rather than a perfectly smooth fade-out. It's a known, TODO-flagged approximation in the original algorithm, not something this ROS2 port introduced - in practice it rarely matters because bubbles that far from an obstacle have a near-zero external force anyway. You can see this discontinuity directly in the <a href="../../playground/obstacle-repulsion/">Obstacle Repulsion</a> demo.</p>
+<p>A costmap's inflation layer only decays cost out to a finite radius - beyond that, cost (and therefore the recovered "distance") is treated as flat/maximal. The external-force gradient computation doesn't specially correct for the fact that the field has a sharp edge there, so a bubble sitting exactly at that boundary can see a small discontinuity in force rather than a perfectly smooth fade-out. It's a known, TODO-flagged approximation in the original algorithm, not something this ROS2 port introduced - in practice the band moves away until it leaves the inflated area, which <code>eband_obstacle_clearance</code> avoids. You can see this discontinuity directly in the <a href="../../playground/obstacle-repulsion/">Obstacle Repulsion</a> demo.</p>
 </div>
+<h2 id="plan-force-back-to-the-route-optional">Plan force - "back to the route" (optional)<a class="headerlink" href="#plan-force-back-to-the-route-optional" title="Permanent link">&para;</a></h2>
+<p>After the band has been made from the global plan, the two forces above no longer know the plan. With <code>eband_plan_force_gain</code> and <code>eband_obstacle_clearance</code> above zero, every bubble is also pulled towards the closest point on the segments of the plan which is in use. The pull grows with the distance to the plan, and its limit gets lower the closer an obstacle is, so close to an obstacle the push wins. See the <a href="../../parameters/#eband_plan_force_gain">Parameter Reference</a> for the formula.</p>
 <h2 id="combining-and-filtering-the-forces">Combining and filtering the forces<a class="headerlink" href="#combining-and-filtering-the-forces" title="Permanent link">&para;</a></h2>
-<p>The internal and external forces are simply added together (superposition) to get a bubble's total force. But there's one more step before that force is allowed to actually move the bubble: <strong>tangential suppression</strong>.</p>
+<p>The internal and external forces, and the plan force if it is used, are simply added together (superposition) to get a bubble's total force. But there's one more step before that force is allowed to actually move the bubble: <strong>tangential suppression</strong>.</p>
 <pre class="mermaid"><code>flowchart LR
-    F["Total force&lt;br/&gt;(internal + external)"] --&gt; Split{"Decompose relative&lt;br/&gt;to band direction"}
+    F["Total force&lt;br/&gt;(all of the above)"] --&gt; Split{"Decompose relative&lt;br/&gt;to band direction"}
     Split --&gt; Tang["Component along the band&lt;br/&gt;(discarded)"]
     Split --&gt; Perp["Component perpendicular&lt;br/&gt;to the band (kept)"]</code></pre>
 <p>Any part of the force that points <em>along</em> the direction from the previous bubble to the next one doesn't actually change the path's shape - it would just slide the bubble forward or backward along a path that already exists. Only the part of the force perpendicular to the local path direction is kept. This is what stops the optimizer from doing pointless work (bubbles sliding along the band without the band's geometry changing) and keeps the optimization focused on the thing that matters: deforming the path's shape away from straight-line-plus-noise toward straight-line-minus-obstacles.</p>
