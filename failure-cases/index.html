@@ -1490,6 +1490,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#plan-through-an-obstacle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plan through an obstacle
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#unknown-space" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1650,6 +1661,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#plan-through-an-obstacle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Plan through an obstacle
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#unknown-space" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1731,7 +1753,7 @@
 <p><strong>Diagnosis:</strong> compare the elastic band's output plan against the raw global plan - if the global plan already commits to a suboptimal topology (e.g. it goes left around an obstacle when right would be shorter), the elastic band inherits that decision and cannot correct it; this isn't something you'll see change no matter how you tune <code>eband_internal_force_gain</code>/<code>eband_external_force_gain</code>.</p>
 <p><strong>Solution:</strong> this is fundamentally the global planner's responsibility, not something to fix by tuning the elastic band. If you're seeing persistent bad-topology paths, look at the global planner's own cost function/heuristics, or trigger a replan (nav2 behavior tree recovery) rather than expecting local force tuning to escape a bad global choice.</p>
 <h2 id="band-snapping-band-breaking">Band snapping / band breaking<a class="headerlink" href="#band-snapping-band-breaking" title="Permanent link">&para;</a></h2>
-<p><strong>Symptoms:</strong> the controller abruptly reports <code>nav2_core::NoValidControl</code> (or, further upstream, <code>nav2_core::InvalidPath</code> from <code>setPlan</code>), often right as the robot approaches a narrow gap or a corner with a nearby obstacle.</p>
+<p><strong>Symptoms:</strong> the controller abruptly reports <code>nav2_core::NoValidControl</code> (from <code>computeVelocityCommands</code>, or already from <code>setPlan</code>), often right as the robot approaches a narrow gap or a corner with a nearby obstacle.</p>
 <p><strong>Cause:</strong> <code>refineBand()</code>/<code>fillGap()</code> (<a href="../algorithm/bubbles/#filling-gaps">Bubbles &amp; the Bubble Chain - filling gaps</a>) discovered that two adjacent bubbles don't overlap <em>and</em> couldn't insert a valid bridging bubble anywhere along the straight-line interpolation between them, because every interpolated candidate came back with an expansion at or below <code>eband_tiny_bubble_expansion</code> - i.e. there's a real obstacle sitting between them, or the corridor is narrower than the overlap requirement allows (see <a href="../tuning-guide/#robot-cannot-pass-narrow-corridors">Tuning Guide - narrow corridors</a>).</p>
 <p><strong>Diagnosis:</strong> this is the one failure mode with an explicit, unambiguous signal - the plugin throws rather than silently degrading. Check the controller server's logs for the specific exception; the band published to <code>eband/eband_visualization_array</code> right before the failure often visually shows the exact gap that couldn't be closed.</p>
 <p><strong>Solution:</strong> either it's a genuine, current obstacle (correct behavior - let nav2 replan), or it's a tuning issue - see <a href="../tuning-guide/#robot-cannot-pass-narrow-corridors">Tuning Guide - narrow corridors</a> and <a href="../tuning-guide/#robot-gets-stuck">gets stuck</a> for the specific parameters (<code>eband_min_relative_overlap</code>, <code>eband_tiny_bubble_expansion</code>) and their tradeoffs.</p>
@@ -1749,8 +1771,12 @@
 <p class="admonition-title">Fixed: <code>costmap_weight</code> had to match <code>cost_scaling_factor</code></p>
 <p>The decay rate used to be a second setting, and with a wrong value all distances were wrong. It is now read from the inflation layer. <a href="../parameters/#costmap_weight"><code>costmap_weight</code></a> is only a fallback for a costmap without this layer.</p>
 </div>
+<h2 id="plan-through-an-obstacle">Plan through an obstacle<a class="headerlink" href="#plan-through-an-obstacle" title="Permanent link">&para;</a></h2>
+<p><strong>Symptoms:</strong> <code>setPlan</code> throws <code>nav2_core::NoValidControl</code> although the global planner has found a plan.</p>
+<p><strong>Cause:</strong> the plan runs through an obstacle which only the local costmap shows. The plugin used to empty the local costmap and try again, and could then drive into the obstacle. Now it refuses the plan and leaves the costmap alone.</p>
+<p><strong>Solution:</strong> make sure that the global costmap gets the same sensor data. An obstacle which is not there any more has to be cleared by Nav2: its default behavior tree clears the local costmap and tries again after this error. With your own behavior tree, make sure that it does so too.</p>
 <h2 id="unknown-space">Unknown space<a class="headerlink" href="#unknown-space" title="Permanent link">&para;</a></h2>
-<p><strong>Symptoms:</strong> <code>setPlan</code> throws <code>nav2_core::InvalidPath</code>, or the robot stops with <code>nav2_core::NoValidControl</code>, although no obstacle is visible in the local costmap.</p>
+<p><strong>Symptoms:</strong> <code>setPlan</code> throws <code>nav2_core::NoValidControl</code>, or the robot stops with the same error, although no obstacle is visible in the local costmap.</p>
 <p><strong>Cause:</strong> with <code>track_unknown_space</code> enabled, cells without information count as blocked. They used to count as free, so the band was planned through space no sensor had seen.</p>
 <p><strong>Diagnosis:</strong> show the local costmap in RViz and look for unknown cells on the path or under the footprint.</p>
 <p><strong>Solution:</strong> make sure that the sensors clear the space around the robot. If unknown cells are harmless in your setup, set <a href="../parameters/#allow_unknown"><code>allow_unknown</code></a> to <code>true</code>.</p>

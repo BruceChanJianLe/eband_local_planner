@@ -1658,7 +1658,7 @@
 
 
 <h1 id="ebandplannerros"><code>EBandPlannerROS</code><a class="headerlink" href="#ebandplannerros" title="Permanent link">&para;</a></h1>
-<p>Source: <code>include/eband_local_planner/eband_local_planner_ros.hpp</code>, <code>src/eband_local_planner_ros.cpp</code> (595 lines).</p>
+<p>Source: <code>include/eband_local_planner/eband_local_planner_ros.hpp</code>, <code>src/eband_local_planner_ros.cpp</code> (588 lines).</p>
 <p>This is the <code>nav2_core::Controller</code> implementation - the only class nav2's controller server actually knows about. It owns one <code>EBandPlanner</code>, one <code>EBandTrajectoryCtrl</code>, and one <code>EBandVisualization</code>, and its job is entirely plumbing: lifecycle, parameters, transforms, costmap locking, and publishing. All of the actual algorithm lives in the two classes it calls into (<a href="../eband-planner/"><code>EBandPlanner</code></a>, <a href="../trajectory-controller/"><code>EBandTrajectoryCtrl</code></a>).</p>
 <h2 id="lifecycle">Lifecycle<a class="headerlink" href="#lifecycle" title="Permanent link">&para;</a></h2>
 <p><code>configure()</code> (<code>50-99</code>) locks the parent lifecycle node, stores <code>tf_</code>/<code>costmap_ros_</code>, calls <code>loadParameters()</code>, creates the two debug publishers (<code>eband/global_plan</code>, <code>eband/local_plan</code>), constructs and initializes the three sub-objects, wires the shared <code>EBandVisualization</code> into both, and registers <code>dynamicParametersCallback</code> for live <code>ros2 param set</code> support. <code>activate()</code>/<code>deactivate()</code> toggle the lifecycle publishers (including the visualization object's own publishers). <code>cleanup()</code> just resets every <code>shared_ptr</code> - no manual <code>delete</code>, matching the removal of the old ROS1 <code>world_model_</code> raw-pointer member (see <a href="../../failure-cases/">Common Failure Cases</a>).</p>
@@ -1671,14 +1671,13 @@
     ROS-&gt;&gt;ROS: transformGlobalPlan() (moving window)
     ROS-&gt;&gt;ROS: lock costmap mutex
     ROS-&gt;&gt;EBP: setPlan(transformed_plan)
-    alt fails and unknown space is not blocked
-        ROS-&gt;&gt;ROS: costmap_ros_-&gt;resetLayers()
-        ROS-&gt;&gt;EBP: setPlan(transformed_plan) (retry once)
+    alt plan runs through an obstacle
+        ROS--&gt;&gt;CS: throw NoValidControl
     end
     ROS-&gt;&gt;EBP: optimizeBand() (pre-smooth once)
     ROS-&gt;&gt;ROS: unlock costmap mutex
     ROS-&gt;&gt;ROS: publish band for visualization</code></pre>
-<p>The retry-after-<code>resetLayers()</code> step (<code>eband_local_planner_ros.cpp:363-369</code>) exists because of a known upstream issue: the global planner can keep returning a path that runs through an obstacle the <em>local</em> costmap already knows about (stale global information), so before giving up, the local costmap is cleared once and the conversion is retried. If it still fails, <code>setPlan</code> throws <code>nav2_core::InvalidPath</code>. The retry is skipped if unknown space is blocked (<a href="../../parameters/#allow_unknown"><code>allow_unknown</code></a>), because a cleared costmap is all unknown then. The previous plan stays in use if a new one is not accepted.</p>
+<p>A plan which runs through an obstacle of the local costmap is refused with <code>nav2_core::NoValidControl</code>. The costmap is not touched, and the band of the previous plan is dropped, so <code>computeVelocityCommands()</code> throws the same exception until a new plan is accepted. If a plan is refused before that step, because it is empty or cannot be transformed, the previous plan stays in use. See <a href="../../failure-cases/#plan-through-an-obstacle">Common Failure Cases</a> for how Nav2 reacts.</p>
 <p>If only one pose of the plan is inside the local window, the pose of the robot is added in front of it, as the band needs two. If the pose of the robot is not available, <code>setPlan</code> throws <code>nav2_core::ControllerTFError</code>. A plan with only a goal outside of the window is refused.</p>
 <h2 id="the-moving-window-plan-transform">The moving-window plan transform<a class="headerlink" href="#the-moving-window-plan-transform" title="Permanent link">&para;</a></h2>
 <p><code>transformGlobalPlan()</code> (<code>conversions_and_types.cpp:95-204</code>) is not a one-shot transform - it maintains state across calls via <code>plan_start_end_counter_</code> (indices counted <strong>from the end</strong> of the global plan, since the plan's front may already have been consumed). Each call resumes searching from where the previous call left off, advances through the plan while points stay within <code>dist_threshold</code> (half the local costmap's size) of the robot, and returns the updated start/end counters by reference. <code>computeVelocityCommands()</code> re-runs this every cycle on the <em>original stored</em> <code>global_plan_</code> to discover whether new portions of the plan have entered the moving window, and appends only the newly-visible slice onto the back of the band via <code>EBandPlanner::addFrames(..., add_back)</code> - it does not rebuild the whole band from scratch every cycle.</p>
@@ -1691,7 +1690,7 @@
 <li>Any failure along the way (<code>addFrames</code>, <code>optimizeBand</code>, <code>getTwist</code>/<code>getTwistDifferentialDrive</code> or <code>isCommandCollisionFree</code> returning failure) is turned into a thrown <code>nav2_core::NoValidControl</code>, which is nav2's standard signal to the behavior tree that this control cycle produced nothing usable - triggering nav2's normal recovery behaviors. The controller also forgets its last velocity, so a holonomic robot starts from standstill afterwards.</li>
 </ul>
 <h2 id="setspeedlimit-honoring-speed-limited-zones"><code>setSpeedLimit</code> - honoring speed-limited zones<a class="headerlink" href="#setspeedlimit-honoring-speed-limited-zones" title="Permanent link">&para;</a></h2>
-<p><code>setSpeedLimit()</code> (<code>567-589</code>) implements nav2's speed-limiting interface (e.g. for speed-restricted costmap filter zones). It keeps a "pristine" copy of the configured maxima (<code>base_max_vel_lin_</code>/<code>base_max_vel_th_</code>, re-synced whenever those parameters are changed live) so that repeated speed-limit requests are always relative to the <em>configured</em> ceiling, not to whatever the previous limit happened to leave behind:</p>
+<p><code>setSpeedLimit()</code> (<code>560-582</code>) implements nav2's speed-limiting interface (e.g. for speed-restricted costmap filter zones). It keeps a "pristine" copy of the configured maxima (<code>base_max_vel_lin_</code>/<code>base_max_vel_th_</code>, re-synced whenever those parameters are changed live) so that repeated speed-limit requests are always relative to the <em>configured</em> ceiling, not to whatever the previous limit happened to leave behind:</p>
 <ul>
 <li><code>NO_SPEED_LIMIT</code> → restore both maxima to their pristine values.</li>
 <li>Percentage-based → scale both linear and angular maxima by the same percentage.</li>
