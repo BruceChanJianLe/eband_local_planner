@@ -446,6 +446,38 @@ TEST_P(EBandDriveTest, stopsAtTheGoalBehindNarrowDoor)
   }
 }
 
+TEST_F(EBandTest, holonomicAccelerationStaysBelowTheLimits)
+{
+  // defaults of max_translational_acceleration and max_rotational_acceleration
+  const double max_trans = 0.5 * PERIOD + 1e-6, max_rot = 1.5 * PERIOD + 1e-6;
+  for (const double side : {1.0, -1.0}) {
+    // the minimum velocity is reached at once, whatever the limit is
+    createPlanner(World{}, false, {rclcpp::Parameter("eband.min_vel_lin", 0.0)});
+    // the robot has to turn by 90 degrees into the direction of travel
+    moveRobot({3.0, 3.0, 0.0});
+    planner_->setPlan(line(robot_, {3.0, 3.0 + side * 2.0, side * M_PI_2}, side * M_PI_2));
+    geometry_msgs::msg::Twist last;
+    for (int i = 0; i < 10; ++i) {
+      const double yaw = robot_.yaw;
+      ASSERT_NO_THROW(step());
+      // the limit holds in the frame of the costmap
+      geometry_msgs::msg::Twist now = velocity_;
+      now.linear.x = velocity_.linear.x * cos(yaw) - velocity_.linear.y * sin(yaw);
+      now.linear.y = velocity_.linear.x * sin(yaw) + velocity_.linear.y * cos(yaw);
+      EXPECT_LE(std::fabs(now.angular.z - last.angular.z), max_rot) << "in cycle " << i;
+      EXPECT_LE(
+        std::hypot(now.linear.x - last.linear.x, now.linear.y - last.linear.y), max_trans)
+        << "in cycle " << i;
+      if (i == 0) {
+        // as fast as allowed, to the right side
+        EXPECT_NEAR(now.angular.z, side * 1.5 * PERIOD, 1e-6);
+      }
+      last = now;
+    }
+    TearDown();
+  }
+}
+
 // ---- plans with few poses ----
 
 TEST_P(EBandDriveTest, shortPlanLeadsAroundTheWall)
