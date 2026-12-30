@@ -101,6 +101,8 @@ namespace eband_local_planner{
     // optimization - force calculation
     internal_force_gain_ = config.eband_internal_force_gain;
     external_force_gain_ = config.eband_external_force_gain;
+    obstacle_clearance_ = config.eband_obstacle_clearance;
+    plan_force_gain_ = config.eband_plan_force_gain;
     num_optim_iterations_ = config.num_iterations_eband_optimization;
 
     // recursive approximation of bubble equilibrium position based
@@ -111,6 +113,11 @@ namespace eband_local_planner{
     // only used if the costmap has no inflation layer
     costmap_weight_ = config.costmap_weight;
     updateInflationParameters();
+
+    if(obstacle_clearance_ > getVisibleDistance())
+      RCLCPP_WARN(logger_, "eband_obstacle_clearance (%f) is larger than the distance to obstacles which the inflated costmap can show (%f). "
+          "The band is still pushed away at that distance. Increase inflation_radius or lower cost_scaling_factor.",
+          obstacle_clearance_, getVisibleDistance());
 
     // collision checks with the footprint
     differential_drive_ = config.differential_drive;
@@ -150,6 +157,12 @@ namespace eband_local_planner{
 
     cost_scaling_factor_ = factor;
     free_space_distance_ = free_space_distance;
+  }
+
+  double EBandPlanner::getVisibleDistance() const
+  {
+    // the lowest cost above zero shows the largest distance
+    return std::min(free_space_distance_, std::log(nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE - 1) / cost_scaling_factor_);
   }
 
   void EBandPlanner::setVisualization(std::shared_ptr<EBandVisualization> eband_visual)
@@ -1168,6 +1181,8 @@ namespace eband_local_planner{
       forces.at(i).wrench.torque.y = internal_forces.at(i).wrench.torque.y + external_forces.at(i).wrench.torque.y;
       forces.at(i).wrench.torque.z = internal_forces.at(i).wrench.torque.z + external_forces.at(i).wrench.torque.z;
 
+      addPlanForce(band.at(i), forces.at(i));
+
 #ifdef DEBUG_EBAND_
       RCLCPP_DEBUG(logger_, "Superpose forces: (x, y, theta) = (%f, %f, %f)", forces.at(i).wrench.force.x, forces.at(i).wrench.force.y, forces.at(i).wrench.torque.z);
       RCLCPP_DEBUG(logger_, "Supressing tangential forces");
@@ -1598,6 +1613,8 @@ namespace eband_local_planner{
     forces.wrench.torque.y = internal_force.wrench.torque.y + external_force.wrench.torque.y;
     forces.wrench.torque.z = internal_force.wrench.torque.z + external_force.wrench.torque.z;
 
+    addPlanForce(curr_bubble, forces);
+
     if(!suppressTangentialForces(bubble_num, band, forces))
     {
       // suppression of tangential forces failed
@@ -1702,6 +1719,11 @@ namespace eband_local_planner{
     geometry_msgs::msg::Pose2D edge_pose2D;
     geometry_msgs::msg::Wrench wrench;
 
+    // with a clearance the force grows steadily from zero at the clearance to its full strength at an obstacle
+    double gain = external_force_gain_;
+    if(obstacle_clearance_ > 0.0)
+      gain *= std::max(0.0, 1.0 - curr_bubble.expansion / obstacle_clearance_);
+
 
     // calculate delta-poses (on upper edge of bubble) for x-direction
     edge = curr_bubble.center.pose;
@@ -1727,12 +1749,12 @@ namespace eband_local_planner{
     if(curr_bubble.expansion <= tiny_bubble_expansion_)
     {
       // avoid division by (almost) zero to avoid numerical problems
-      wrench.force.x = -external_force_gain_*(distance2 - distance1)/(2.0*tiny_bubble_expansion_);
+      wrench.force.x = -gain*(distance2 - distance1)/(2.0*tiny_bubble_expansion_);
       // actually we should never end up here - band should have been considered as broken
       RCLCPP_DEBUG(logger_, "Calculating external forces on broken band. Bubble should have been removed. Local Planner probably ill configured");
     }
     else
-      wrench.force.x = -external_force_gain_*(distance2 - distance1)/(2.0*curr_bubble.expansion);
+      wrench.force.x = -gain*(distance2 - distance1)/(2.0*curr_bubble.expansion);
     // TODO above equations skip term to make forces continuous at end of influence region - test to add corresponding term
 
 
@@ -1760,12 +1782,12 @@ namespace eband_local_planner{
     if(curr_bubble.expansion <= tiny_bubble_expansion_)
     {
       // avoid division by (almost) zero to avoid numerical problems
-      wrench.force.y = -external_force_gain_*(distance2 - distance1)/(2.0*tiny_bubble_expansion_);
+      wrench.force.y = -gain*(distance2 - distance1)/(2.0*tiny_bubble_expansion_);
       // actually we should never end up here - band should have been considered as broken
       RCLCPP_DEBUG(logger_, "Calculating external forces on broken band. Bubble should have been removed. Local Planner probably ill configured");
     }
     else
-      wrench.force.y = -external_force_gain_*(distance2 - distance1)/(2.0*curr_bubble.expansion);
+      wrench.force.y = -gain*(distance2 - distance1)/(2.0*curr_bubble.expansion);
     // TODO above equations skip term to make forces continuous at end of influence region - test to add corresponsing term
 
 
@@ -1806,12 +1828,12 @@ namespace eband_local_planner{
     if(curr_bubble.expansion <= tiny_bubble_expansion_)
     {
       // avoid division by (almost) zero to avoid numerical problems
-      wrench.torque.z = -external_force_gain_*(distance2 - distance1)/(2.0*tiny_bubble_expansion_);
+      wrench.torque.z = -gain*(distance2 - distance1)/(2.0*tiny_bubble_expansion_);
       // actually we should never end up here - band should have been considered as broken
       RCLCPP_DEBUG(logger_, "Calculating external forces on broken band. Bubble should have been removed. Local Planner probably ill configured");
     }
     else
-      wrench.torque.z = -external_force_gain_*(distance2 - distance1)/(2.0*curr_bubble.expansion);
+      wrench.torque.z = -gain*(distance2 - distance1)/(2.0*curr_bubble.expansion);
     // TODO above equations skip term to make forces continuous at end of influence region - test to add corresponsing term
 
 
@@ -1823,6 +1845,50 @@ namespace eband_local_planner{
     forces.wrench = wrench;
 
     return true;
+  }
+
+
+  void EBandPlanner::addPlanForce(const Bubble& curr_bubble, geometry_msgs::msg::WrenchStamped& forces)
+  {
+    if(plan_force_gain_ <= 0.0 || global_plan_.size() < 2)
+      return;
+
+    // vector to the closest point on the segments of the plan
+    const geometry_msgs::msg::Point& center = curr_bubble.center.pose.position;
+    double diff_x = 0.0, diff_y = 0.0;
+    double distance = std::numeric_limits<double>::infinity();
+    for(size_t i = 0; i + 1 < global_plan_.size(); i++)
+    {
+      const geometry_msgs::msg::Point& start = global_plan_[i].pose.position;
+      const geometry_msgs::msg::Point& end = global_plan_[i + 1].pose.position;
+      const double seg_x = end.x - start.x;
+      const double seg_y = end.y - start.y;
+      const double length_sqr = seg_x * seg_x + seg_y * seg_y;
+      double ratio = 0.0;
+      if(length_sqr > 0.0)
+        ratio = std::max(0.0, std::min(1.0, ((center.x - start.x) * seg_x + (center.y - start.y) * seg_y) / length_sqr));
+
+      const double x = start.x + ratio * seg_x - center.x;
+      const double y = start.y + ratio * seg_y - center.y;
+      if(std::hypot(x, y) < distance)
+      {
+        distance = std::hypot(x, y);
+        diff_x = x;
+        diff_y = y;
+      }
+    }
+    if(distance <= 0.0)
+      return;
+
+    // applyForces() multiplies with the expansion -> with a gain of one, the force alone moves the bubble onto the plan
+    double force = plan_force_gain_ * distance / std::max(curr_bubble.expansion, tiny_bubble_expansion_);
+
+    // the closer the obstacle, the lower the limit, while the external force gets stronger
+    const double fade_distance = obstacle_clearance_ > 0.0 ? obstacle_clearance_ : getVisibleDistance();
+    force = std::min(force, external_force_gain_ * std::min(1.0, curr_bubble.expansion / fade_distance));
+
+    forces.wrench.force.x += force * diff_x / distance;
+    forces.wrench.force.y += force * diff_y / distance;
   }
 
 

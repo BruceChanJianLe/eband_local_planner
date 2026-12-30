@@ -38,6 +38,10 @@ constexpr double PERIOD = 0.1;  // matches the default ctrl_rate
 // 1.0 m long, 0.4 m wide
 const char LONG_FOOTPRINT[] = "[[0.5, 0.2], [0.5, -0.2], [-0.5, -0.2], [-0.5, 0.2]]";
 
+// 0.49 m long, 0.38 m wide
+const char SMALL_FOOTPRINT[] =
+  "[[0.245, 0.19], [0.245, -0.19], [-0.245, -0.19], [-0.245, 0.19]]";
+
 struct Pose
 {
   double x, y, yaw;
@@ -210,6 +214,11 @@ protected:
   // is an obstacle cell inside the rectangle of LONG_FOOTPRINT? - independent of the planner
   bool longRobotHitsObstacle() const
   {
+    return robotHitsObstacle(0.5, 0.2);
+  }
+
+  bool robotHitsObstacle(double half_length, double half_width) const
+  {
     auto * costmap = costmap_ros_->getCostmap();
     for (unsigned int i = 0; i < costmap->getSizeInCellsX(); ++i) {
       for (unsigned int j = 0; j < costmap->getSizeInCellsY(); ++j) {
@@ -221,7 +230,7 @@ protected:
         const double dx = x - robot_.x, dy = y - robot_.y;
         const double along = dx * cos(robot_.yaw) + dy * sin(robot_.yaw);
         const double across = -dx * sin(robot_.yaw) + dy * cos(robot_.yaw);
-        if (std::fabs(along) < 0.5 && std::fabs(across) < 0.2) {
+        if (std::fabs(along) < half_length && std::fabs(across) < half_width) {
           return true;
         }
       }
@@ -477,6 +486,236 @@ TEST_F(EBandDistanceTest, bandKeepsDetourAroundObstacle)
       ASSERT_GT(std::hypot(x - 3.0, y - 3.0), 0.2) << "at " << x << ", " << y;
     }
   }
+}
+
+// ---- following the plan ----
+
+class EBandFollowTest : public EBandDriveTest
+{
+protected:
+  static std::vector<rclcpp::Parameter> followParameters()
+  {
+    return {rclcpp::Parameter("eband.eband_obstacle_clearance", 0.3),
+      rclcpp::Parameter("eband.eband_plan_force_gain", 2.0),
+      rclcpp::Parameter("eband.eband_internal_force_gain", 0.5)};
+  }
+
+  void createFollower(const std::vector<rclcpp::Parameter> & parameters)
+  {
+    World world;
+    world.footprint = SMALL_FOOTPRINT;
+    world.inflation_radius = 1.0;
+    createPlanner(world, GetParam(), parameters);
+  }
+
+  // drive along y = 3 to the goal without a collision, returns the largest distance to that line
+  double driveAlongLine(const Pose & goal)
+  {
+    double deviation = 0.0;
+    for (int i = 0; i < 600 && distanceTo(goal) > 0.15; ++i) {
+      EXPECT_NO_THROW(step()) << "at " << robot_.x << ", " << robot_.y << ", " << robot_.yaw;
+      EXPECT_FALSE(robotHitsObstacle(0.245, 0.19)) << "at " << robot_.x << ", " << robot_.y;
+      if (HasFailure()) {
+        break;
+      }
+      deviation = std::max(deviation, std::fabs(robot_.y - 3.0));
+    }
+    EXPECT_LE(distanceTo(goal), 0.15);
+    return deviation;
+  }
+};
+
+INSTANTIATE_TEST_SUITE_P(
+  Drive, EBandFollowTest, ::testing::Bool(),
+  [](const ::testing::TestParamInfo<bool> & info) {
+    return info.param ? "Differential" : "Holonomic";
+  });
+
+TEST_P(EBandFollowTest, robotStaysOnThePlanBesideWall)
+{
+  const Pose goal{5.0, 3.0, 0.0};
+  for (const bool follow : {false, true}) {
+    // the settings may change at runtime
+    createFollower({});
+    if (follow) {
+      node_->set_parameters(followParameters());
+    }
+    fill(0.0, 3.6, MAP_SIZE, 4.0, nav2_costmap_2d::LETHAL_OBSTACLE);
+    inflate();
+    moveRobot({1.0, 3.0, 0.0});
+    planner_->setPlan(line(robot_, goal, 0.0));
+    const double deviation = driveAlongLine(goal);
+    if (follow) {
+      EXPECT_LT(deviation, 0.03);
+    } else {
+      EXPECT_GT(deviation, 0.2);
+    }
+    TearDown();
+  }
+}
+
+TEST_P(EBandFollowTest, robotBendsAroundNewObstacleBesideThePlan)
+{
+  createFollower(followParameters());
+  const Pose goal{5.0, 3.0, 0.0};
+  moveRobot({1.0, 3.0, 0.0});
+  planner_->setPlan(line(robot_, goal, 0.0));
+  for (int i = 0; i < 10; ++i) {
+    ASSERT_NO_THROW(step());
+  }
+  // less than the robot needs
+  fill(2.8, 3.22, 3.2, 3.6, nav2_costmap_2d::LETHAL_OBSTACLE);
+  inflate();
+  const double deviation = driveAlongLine(goal);
+  EXPECT_GT(deviation, 0.05);
+  EXPECT_LT(deviation, 0.3);
+  EXPECT_NEAR(robot_.y, 3.0, 0.1);
+}
+
+TEST_P(EBandFollowTest, robotStopsForNewObstacleOnThePlanUntilThereIsANewPlan)
+{
+  createFollower(followParameters());
+  const Pose goal{5.0, 3.0, 0.0};
+  moveRobot({1.0, 3.0, 0.0});
+  planner_->setPlan(line(robot_, goal, 0.0));
+  for (int i = 0; i < 10; ++i) {
+    ASSERT_NO_THROW(step());
+  }
+  fill(2.8, 2.9, 3.2, 3.3, nav2_costmap_2d::LETHAL_OBSTACLE);
+  inflate();
+  bool refused = false;
+  for (int i = 0; i < 300 && !refused; ++i) {
+    try {
+      step();
+    } catch (const nav2_core::NoValidControl &) {
+      refused = true;
+    }
+    ASSERT_FALSE(robotHitsObstacle(0.245, 0.19));
+  }
+  EXPECT_TRUE(refused);
+
+  velocity_ = geometry_msgs::msg::Twist();
+  auto path = line(robot_, {2.8, 2.4, 0.0}, 0.0);
+  for (const auto & part : {line({2.8, 2.4, 0.0}, {3.2, 2.4, 0.0}, 0.0),
+      line({3.2, 2.4, 0.0}, goal, 0.0)})
+  {
+    path.poses.insert(path.poses.end(), part.poses.begin() + 1, part.poses.end());
+  }
+  planner_->setPlan(path);
+  driveAlongLine(goal);
+}
+
+TEST_P(EBandFollowTest, newPlanReplacesTheOldOne)
+{
+  createFollower(followParameters());
+  moveRobot({1.0, 3.0, 0.0});
+  planner_->setPlan(line(robot_, {5.0, 3.0, 0.0}, 0.0));
+  for (int i = 0; i < 15; ++i) {
+    ASSERT_NO_THROW(step());
+  }
+  const Pose start = robot_, goal{robot_.x + 2.0, 5.0, 0.0};
+  planner_->setPlan(line(start, goal, 0.0));
+  const double length = distanceTo(goal);
+  for (int i = 0; i < 400 && distanceTo(goal) > 0.15; ++i) {
+    ASSERT_NO_THROW(step());
+    const double across = ((goal.x - start.x) * (robot_.y - start.y) -
+      (goal.y - start.y) * (robot_.x - start.x)) / length;
+    ASSERT_LT(std::fabs(across), 0.15) << "at " << robot_.x << ", " << robot_.y;
+  }
+  EXPECT_LE(distanceTo(goal), 0.15);
+}
+
+class EBandForceTest : public EBandTest
+{
+protected:
+  // y of the band at x = 3 after one optimization, for a plan along y = plan_y below a wall at y = 4
+  double optimizedY(const EBandConfig & config, double plan_y, double reference_y)
+  {
+    EBandPlanner band_planner;
+    band_planner.initialize(node_, costmap_ros_);
+    band_planner.setParameters(config);
+    std::vector<Bubble> band;
+    EXPECT_TRUE(band_planner.setPlan(line({1.0, plan_y, 0.0}, {5.0, plan_y, 0.0}, 0.0).poses));
+    // only two poses, far away from the bubbles in between
+    band_planner.setReferencePlan(toPath({{1.0, reference_y, 0.0}, {5.0, reference_y, 0.0}}).poses);
+    EXPECT_TRUE(band_planner.optimizeBand(true));
+    EXPECT_TRUE(band_planner.getBand(band));
+    for (size_t i = 0; i + 1 < band.size(); ++i) {
+      const auto & start = band[i].center.pose.position;
+      const auto & end = band[i + 1].center.pose.position;
+      if (start.x <= 3.0 && end.x > 3.0) {
+        return start.y + (3.0 - start.x) / (end.x - start.x) * (end.y - start.y);
+      }
+    }
+    ADD_FAILURE() << "band does not pass x = 3";
+    return 0.0;
+  }
+
+  void createWall()
+  {
+    World world;
+    world.cost_scaling_factor = 3.0;
+    world.inflation_radius = 1.5;
+    createCostmap(world);
+    fill(0.0, 4.0, MAP_SIZE, MAP_SIZE, nav2_costmap_2d::LETHAL_OBSTACLE);
+    inflate();
+  }
+};
+
+TEST_F(EBandForceTest, pushStartsSteadilyAtTheClearance)
+{
+  createWall();
+  EBandConfig config;
+  config.eband_obstacle_clearance = 0.5;
+  // 0.2 m of the distance to the wall is the radius of the robot
+  EXPECT_DOUBLE_EQ(optimizedY(config, 3.2, 3.2), 3.2);
+  double last_push = 0.0;
+  // the costmap shows the distance with the accuracy of one cell
+  for (const double distance : {0.42, 0.36, 0.3, 0.24}) {
+    const double plan_y = 3.8 - distance;
+    const double push = plan_y - optimizedY(config, plan_y, plan_y);
+    EXPECT_GT(push, last_push) << "at " << distance;
+    EXPECT_LT(push, last_push + 0.1) << "at " << distance;
+    last_push = push;
+  }
+
+  // without a clearance the push is strong everywhere in the inflated area
+  EXPECT_GT(3.2 - optimizedY(EBandConfig{}, 3.2, 3.2), 0.2);
+}
+
+TEST_F(EBandForceTest, bandIsPulledTowardsTheSegmentsOfThePlan)
+{
+  createWall();
+  EBandConfig config;
+  config.eband_obstacle_clearance = 0.3;
+  EXPECT_DOUBLE_EQ(optimizedY(config, 3.0, 3.2), 3.0);
+  config.eband_plan_force_gain = 2.0;
+  EXPECT_NEAR(optimizedY(config, 3.0, 3.2), 3.2, 0.05);
+  EXPECT_NEAR(optimizedY(config, 3.0, 2.8), 2.8, 0.05);
+}
+
+TEST_F(EBandForceTest, pullDoesNotWinCloseToAnObstacle)
+{
+  createWall();
+  EBandConfig config;
+  config.eband_obstacle_clearance = 0.3;
+  config.eband_plan_force_gain = 2.0;
+  const double y = optimizedY(config, 3.4, 3.55);
+  EXPECT_GT(y, 3.4);
+  EXPECT_LT(y, 3.7);
+  // the plan touches the wall and the band is already close to it
+  EXPECT_LT(optimizedY(config, 3.7, 3.8), 3.7);
+  // no gain is high enough to change that
+  config.eband_plan_force_gain = 100.0;
+  EXPECT_LT(optimizedY(config, 3.7, 3.8), 3.7);
+}
+
+TEST_F(EBandForceTest, bandIsUnchangedByDefault)
+{
+  createWall();
+  // recorded before the settings existed
+  EXPECT_NEAR(optimizedY(EBandConfig{}, 3.2, 3.2), 1.85996, 1e-4);
+  EXPECT_NEAR(optimizedY(EBandConfig{}, 3.5, 3.5), 1.95898, 1e-4);
 }
 
 // ---- unknown space ----
