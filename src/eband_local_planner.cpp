@@ -182,6 +182,8 @@ namespace eband_local_planner{
       return false;
     }
 
+    // the robot must not follow the old band if the new plan is refused
+    elastic_band_.clear();
 
     // check if plan valid (minimum 2 frames)
     if(global_plan.size() < 2)

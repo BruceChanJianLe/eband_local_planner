@@ -520,17 +520,10 @@ namespace eband_local_planner{
       *(costmap_ros_->getCostmap()->getMutex()));
 
     // set plan - as this is fresh from the global planner robot pose should be identical to start frame
+    // a plan through an obstacle is refused, the default behavior tree of nav2 then clears the costmap and tries again
     if(!eband_->setPlan(transformed_plan_))
     {
-      // We've had some difficulty where the global planner keeps returning a valid path that runs through an obstacle
-      // in the local costmap. See issue #5. Here we clear the local costmap and try one more time.
-      const bool retry = !eband_->isUnknownBlocked();
-      if (retry) {
-        costmap_ros_->resetLayers();
-      }
-      if (!retry || !eband_->setPlan(transformed_plan_)) {
-        throw nav2_core::PlannerException("Setting plan to Elastic Band method failed!");
-      }
+      throw nav2_core::PlannerException("Setting plan to Elastic Band method failed!");
     }
     RCLCPP_DEBUG(logger_, "Global plan set to elastic band for optimization");
 
