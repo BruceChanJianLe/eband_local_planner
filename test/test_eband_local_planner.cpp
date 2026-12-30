@@ -379,6 +379,41 @@ TEST_P(EBandDriveTest, refusesPlanWithOnlyTheGoalWithoutRobotPose)
   drivesTo(goal);
 }
 
+TEST_P(EBandDriveTest, refusesPlanThroughObstacleAndKeepsTheCostmap)
+{
+  for (const bool track_unknown : {false, true}) {
+    World world;
+    world.track_unknown = track_unknown;
+    createPlanner(world, GetParam());
+    moveRobot({2.0, 3.0, 0.0});
+    planner_->setPlan(line(robot_, {4.0, 4.5, 0.0}, 0.0));
+    ASSERT_NO_THROW(step());
+
+    fill(3.2, 1.5, 3.4, 3.2, nav2_costmap_2d::LETHAL_OBSTACLE);
+    inflate();
+    const auto * costmap = costmap_ros_->getCostmap();
+    const size_t size = costmap->getSizeInCellsX() * costmap->getSizeInCellsY();
+    const std::vector<unsigned char> before(costmap->getCharMap(), costmap->getCharMap() + size);
+    const Pose goal{4.0, 3.0, 0.0};
+    EXPECT_THROW(planner_->setPlan(line(robot_, goal, 0.0)), nav2_core::NoValidControl);
+    const std::vector<unsigned char> after(costmap->getCharMap(), costmap->getCharMap() + size);
+    EXPECT_TRUE(before == after);
+
+    // the band of the old plan is free, but the robot must not follow it any longer
+    EXPECT_THROW(compute(), nav2_core::NoValidControl);
+
+    // the next good plan is accepted at once
+    const Pose corner{3.3, 4.0, 0.0};
+    auto path = line(robot_, corner, 0.0);
+    const auto second_half = line(corner, goal, 0.0);
+    path.poses.insert(path.poses.end(), second_half.poses.begin() + 1, second_half.poses.end());
+    velocity_ = geometry_msgs::msg::Twist();
+    ASSERT_NO_THROW(planner_->setPlan(path));
+    drivesTo(goal);
+    TearDown();
+  }
+}
+
 // ---- distance to obstacles ----
 
 class EBandDistanceTest : public EBandTest
@@ -750,24 +785,7 @@ TEST_F(EBandUnknownTest, unknownSpaceIsBlockedByDefault)
   World world;
   world.track_unknown = true;
   createPlanner(world, true);
-  EXPECT_THROW(planThroughUnknown(), nav2_core::InvalidPath);
-}
-
-TEST_F(EBandUnknownTest, costmapIsNotClearedIfUnknownSpaceIsBlocked)
-{
-  World world;
-  world.track_unknown = true;
-  createPlanner(world, true);
-  fill(3.0, 0.0, 3.3, MAP_SIZE, nav2_costmap_2d::LETHAL_OBSTACLE);
-  moveRobot({2.0, 3.0, 0.0});
-
-  const auto * costmap = costmap_ros_->getCostmap();
-  const size_t size = costmap->getSizeInCellsX() * costmap->getSizeInCellsY();
-  const std::vector<unsigned char> before(costmap->getCharMap(), costmap->getCharMap() + size);
-  EXPECT_THROW(
-    planner_->setPlan(line(robot_, {4.0, 3.0, 0.0}, 0.0)), nav2_core::InvalidPath);
-  const std::vector<unsigned char> after(costmap->getCharMap(), costmap->getCharMap() + size);
-  EXPECT_TRUE(before == after);
+  EXPECT_THROW(planThroughUnknown(), nav2_core::NoValidControl);
 }
 
 TEST_F(EBandUnknownTest, unknownSpaceCanBeAllowed)

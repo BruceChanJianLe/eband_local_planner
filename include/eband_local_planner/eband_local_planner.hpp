@@ -109,12 +109,6 @@ namespace eband_local_planner{
       void updateInflationParameters();
 
       /**
-       * @brief Is unknown space treated as an obstacle?
-       * @return true if it is, always false if the costmap does not track unknown space
-       */
-      bool isUnknownBlocked() const { return unknown_is_blocked_; }
-
-      /**
        * @brief passes a reference to the eband visualization object which can be used to visualize the band optimization
        * @param pointer to visualization object
        */
