@@ -1850,7 +1850,7 @@ namespace eband_local_planner{
 
   void EBandPlanner::addPlanForce(const Bubble& curr_bubble, geometry_msgs::msg::WrenchStamped& forces)
   {
-    if(plan_force_gain_ <= 0.0 || global_plan_.size() < 2)
+    if(plan_force_gain_ <= 0.0 || obstacle_clearance_ <= 0.0 || global_plan_.size() < 2)
       return;
 
     // vector to the closest point on the segments of the plan
@@ -1884,8 +1884,7 @@ namespace eband_local_planner{
     double force = plan_force_gain_ * distance / std::max(curr_bubble.expansion, tiny_bubble_expansion_);
 
     // the closer the obstacle, the lower the limit, while the external force gets stronger
-    const double fade_distance = obstacle_clearance_ > 0.0 ? obstacle_clearance_ : getVisibleDistance();
-    force = std::min(force, external_force_gain_ * std::min(1.0, curr_bubble.expansion / fade_distance));
+    force = std::min(force, external_force_gain_ * std::min(1.0, curr_bubble.expansion / obstacle_clearance_));
 
     forces.wrench.force.x += force * diff_x / distance;
     forces.wrench.force.y += force * diff_y / distance;

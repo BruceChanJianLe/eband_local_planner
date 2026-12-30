@@ -694,6 +694,18 @@ TEST_F(EBandForceTest, bandIsPulledTowardsTheSegmentsOfThePlan)
   EXPECT_NEAR(optimizedY(config, 3.0, 2.8), 2.8, 0.05);
 }
 
+TEST_F(EBandForceTest, planGainAloneLeavesTheBandUnchanged)
+{
+  createWall();
+  EBandConfig config;
+  config.eband_plan_force_gain = 2.0;
+  for (const double reference_y : {2.8, 3.2, 3.4}) {
+    EXPECT_DOUBLE_EQ(
+      optimizedY(config, 3.2, reference_y), optimizedY(EBandConfig{}, 3.2, reference_y))
+      << "at " << reference_y;
+  }
+}
+
 TEST_F(EBandForceTest, pullDoesNotWinCloseToAnObstacle)
 {
   createWall();

@@ -194,13 +194,13 @@ These control [`EBandPlanner`](implementation/eband-planner.md) directly - the s
 
 <a id="eband_plan_force_gain"></a>
 ??? note "`eband_plan_force_gain` - default `0.0` (off) - `addPlanForce()`"
-    **Math meaning:** $k_p$ in a force of $k_p \, d / r$ towards the closest point on the segments of the global plan, at distance $d$ from a bubble of radius $r$. It is limited to $k_e \min(1, r/c)$, with the external gain $k_e$ and the clearance $c$ (without a clearance, the largest radius the costmap can show), so it vanishes at an obstacle, where the push is strongest.
+    **Math meaning:** $k_p$ in a force of $k_p \, d / r$ towards the closest point on the segments of the global plan, at distance $d$ from a bubble of radius $r$. It is limited to $k_e \min(1, r/c)$, with the external gain $k_e$ and the clearance $c$, so it vanishes at an obstacle, where the push is strongest.
 
-    **Practical effect:** pulls the band back to the plan. It works against `eband_internal_force_gain`, which cuts corners.
+    **Practical effect:** pulls the band back to the plan. It needs `eband_obstacle_clearance`: without a clearance there is no pull. It works against `eband_internal_force_gain`, which cuts corners. The band does not settle exactly on the plan, but stays within about 1 to 3 cm of it in the simulation.
 
     **Recommended range:** 1.0 - 3.0, with `eband_internal_force_gain` at 0.5.
 
-    **Common mistake:** setting it without `eband_obstacle_clearance`. Next to an obstacle the push still wins and the band stays away from the plan.
+    **Common mistake:** setting it without `eband_obstacle_clearance`. It then has no effect.
 
 <a id="num_iterations_eband_optimization"></a>
 ??? note "`num_iterations_eband_optimization` - default `3` - `optimizeBand()`"

@@ -117,7 +117,7 @@ Parameters
 | `eband_internal_force_gain` | 1.0 | gain for internal (elastic) forces |
 | `eband_external_force_gain` | 2.0 | gain for external (obstacle repulsion) forces |
 | `eband_obstacle_clearance` | 0.0 (off) | obstacles push the band only when they are closer than this, measured from the inscribed circle of the robot [m]. Off: they push everywhere in the inflated area |
-| `eband_plan_force_gain` | 0.0 (off) | gain for the force which pulls the band back to the global plan. See "Following the global plan" |
+| `eband_plan_force_gain` | 0.0 (off) | gain for the force which pulls the band back to the global plan. Needs `eband_obstacle_clearance`, without it there is no pull. The band does not settle exactly on the plan, but stays within about 1 to 3 cm of it in the simulation. See "Following the global plan" |
 | `num_iterations_eband_optimization` | 3 | optimization iterations per cycle |
 | `eband_equilibrium_approx_max_recursion_depth` | 4 | recursion bound for the equilibrium approximation |
 | `eband_equilibrium_relative_overshoot` | 0.75 | overshoot ratio treated as significant |

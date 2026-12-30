@@ -6,20 +6,20 @@ A direct index from concept to implementation. If you already know *what* you're
 
 | Concept | Function | Location | Explained on |
 |---|---|---|---|
-| Bubble radius from costmap cost | `calcObstacleKinematicDistance()` | `2097-2158` | [Bubbles](algorithm/bubbles.md), [Mathematics](mathematics.md#bubble-expansion) |
-| Path → band conversion | `convertPlanToBand()` | `2163-2218` | [`EBandPlanner`](implementation/eband-planner.md#band-construction-convertplantoband) |
+| Bubble radius from costmap cost | `calcObstacleKinematicDistance()` | `2096-2157` | [Bubbles](algorithm/bubbles.md), [Mathematics](mathematics.md#bubble-expansion) |
+| Path → band conversion | `convertPlanToBand()` | `2162-2217` | [`EBandPlanner`](implementation/eband-planner.md#band-construction-convertplantoband) |
 | Band → path conversion | `convertBandToPlan()` | - | [`EBandPlanner`](implementation/eband-planner.md) |
 | Gap-closing / redundancy removal | `refineBand()`, `removeAndFill()` | `737-776`, `779-939` | [Bubbles](algorithm/bubbles.md#filling-gaps) |
 | Recursive gap bisection | `fillGap()` | `942-1083` | [Bubbles](algorithm/bubbles.md#filling-gaps) |
-| Bubble connectivity test | `checkOverlap()` | `1996-2021` | [Bubbles](algorithm/bubbles.md#what-makes-two-bubbles-connected), [Mathematics](mathematics.md#bubble-connectivity-overlap) |
-| Midpoint interpolation for gap-filling | `interpolateBubbles()` | `1952-1993` | [`EBandPlanner`](implementation/eband-planner.md#refinement-refineband-removeandfill-fillgap) |
-| Straight-line distance between bubbles | `calcBubbleDistance()` | `2024-2056` | [Bubbles](algorithm/bubbles.md#what-makes-two-bubbles-connected) |
-| Bubble-to-bubble difference vector | `calcBubbleDifference()` | `2059-2094` | [Mathematics](mathematics.md#internal-force) |
+| Bubble connectivity test | `checkOverlap()` | `1995-2020` | [Bubbles](algorithm/bubbles.md#what-makes-two-bubbles-connected), [Mathematics](mathematics.md#bubble-connectivity-overlap) |
+| Midpoint interpolation for gap-filling | `interpolateBubbles()` | `1951-1992` | [`EBandPlanner`](implementation/eband-planner.md#refinement-refineband-removeandfill-fillgap) |
+| Straight-line distance between bubbles | `calcBubbleDistance()` | `2023-2055` | [Bubbles](algorithm/bubbles.md#what-makes-two-bubbles-connected) |
+| Bubble-to-bubble difference vector | `calcBubbleDifference()` | `2058-2093` | [Mathematics](mathematics.md#internal-force) |
 | Internal (tension) force | `calcInternalForces()` | `1629-1704` | [Forces](algorithm/forces.md#internal-force-straighten-out), [Mathematics](mathematics.md#internal-force) |
 | External (repulsion) force | `calcExternalForces()` | `1707-1848` | [Forces](algorithm/forces.md#external-force-stay-away-from-obstacles), [Mathematics](mathematics.md#external-force) |
-| Pull towards the global plan (off by default) | `addPlanForce()` | `1851-1892` | [Forces](algorithm/forces.md#plan-force-back-to-the-route-optional) |
+| Pull towards the global plan (off by default) | `addPlanForce()` | `1851-1891` | [Forces](algorithm/forces.md#plan-force-back-to-the-route-optional) |
 | Force superposition | `getForcesAt()` | `1589-1626` | [`EBandPlanner`](implementation/eband-planner.md#forces-getforcesat-calcinternalforces-calcexternalforces-suppresstangentialforces) |
-| Tangential-component removal | `suppressTangentialForces()` | `1895-1947` | [Forces](algorithm/forces.md#combining-and-filtering-the-forces), [Mathematics](mathematics.md#combining-forces-tangential-suppression) |
+| Tangential-component removal | `suppressTangentialForces()` | `1894-1946` | [Forces](algorithm/forces.md#combining-and-filtering-the-forces), [Mathematics](mathematics.md#combining-forces-tangential-suppression) |
 | Decay rate and free-space limit from the inflation layer | `updateInflationParameters()` | `132-160` | [Bubbles](algorithm/bubbles.md#where-the-radius-comes-from) |
 | Footprint check of the band | `isBandInCollision()`, `isPoseInCollision()` | `681-734`, `621-678` | [`EBandPlanner`](implementation/eband-planner.md#footprint-checks) |
 | Footprint check of a command | `isCommandCollisionFree()` | `544-616` | [`EBandPlanner`](implementation/eband-planner.md#footprint-checks) |

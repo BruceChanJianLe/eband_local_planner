@@ -195,7 +195,7 @@ namespace eband_local_planner{
       double internal_force_gain_; ///<@brief gain for internal forces ("Elasticity of Band")
       double external_force_gain_; ///<@brief gain for external forces ("Penalty on low distance to abstacles")
       double obstacle_clearance_; ///<@brief distance to obstacles from which on there are no external forces, 0 to use them everywhere
-      double plan_force_gain_; ///<@brief gain for the forces towards the global plan, 0 for none
+      double plan_force_gain_; ///<@brief gain for the forces towards the global plan, 0 for none. Only used with an obstacle clearance
       double tiny_bubble_distance_; ///<@brief internal forces between two bubbles are only calc. if there distance is bigger than this lower bound
       double tiny_bubble_expansion_; ///<@brief lower bound for bubble expansion. below this bound bubble is considered as "in collision"
       double min_bubble_overlap_; ///<@brief minimum relative overlap two bubbles must have to be treated as connected

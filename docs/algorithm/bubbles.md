@@ -16,7 +16,7 @@ That's it - a pose, and a radius. There's no velocity, no curvature, no timing i
 
 ## Where the radius comes from
 
-The expansion isn't a fixed robot-size constant - it's a **per-pose measurement of local free space**, recomputed from the costmap every time a bubble is created or moved. That happens in `calcObstacleKinematicDistance()` (`eband_local_planner.cpp:2097-2158`):
+The expansion isn't a fixed robot-size constant - it's a **per-pose measurement of local free space**, recomputed from the costmap every time a bubble is created or moved. That happens in `calcObstacleKinematicDistance()` (`eband_local_planner.cpp:2096-2157`):
 
 1. Convert the bubble's `(x, y)` into a costmap cell.
 2. Read that cell's cost.
@@ -42,11 +42,11 @@ The reason the expansion matters so much (beyond just "how big to draw the circl
 
 ## From a path to a bubble chain
 
-`EBandPlanner::convertPlanToBand()` (`eband_local_planner.cpp:2163-2218`) is the entry point: it takes the raw `nav_msgs/Path`-style list of poses from the global planner, and for every pose computes a bubble (pose unchanged, expansion computed as above). If *any* pose in the input plan turns out to have zero expansion - i.e. the global plan itself passes through a cell the local costmap considers occupied - the whole conversion fails immediately. This is deliberate: the elastic band never tries to "fix" a plan that starts in collision; it reports failure so nav2 can try replanning instead ([Common Failure Cases](../failure-cases.md) covers this in more depth).
+`EBandPlanner::convertPlanToBand()` (`eband_local_planner.cpp:2162-2217`) is the entry point: it takes the raw `nav_msgs/Path`-style list of poses from the global planner, and for every pose computes a bubble (pose unchanged, expansion computed as above). If *any* pose in the input plan turns out to have zero expansion - i.e. the global plan itself passes through a cell the local costmap considers occupied - the whole conversion fails immediately. This is deliberate: the elastic band never tries to "fix" a plan that starts in collision; it reports failure so nav2 can try replanning instead ([Common Failure Cases](../failure-cases.md) covers this in more depth).
 
 ## What makes two bubbles "connected"
 
-A raw list of bubbles, one per input waypoint, usually isn't dense enough on its own - global plans can have long straight segments with sparse waypoints, or short ones with tightly-packed waypoints. The band needs a consistent notion of *"is this chain actually gap-free?"*, and that's the **overlap test**, `checkOverlap()` (`eband_local_planner.cpp:1996-2021`):
+A raw list of bubbles, one per input waypoint, usually isn't dense enough on its own - global plans can have long straight segments with sparse waypoints, or short ones with tightly-packed waypoints. The band needs a consistent notion of *"is this chain actually gap-free?"*, and that's the **overlap test**, `checkOverlap()` (`eband_local_planner.cpp:1995-2020`):
 
 ```cpp
 distance = calcBubbleDistance(bubble1, bubble2);   // straight-line, x/y only

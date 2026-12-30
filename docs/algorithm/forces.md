@@ -37,7 +37,7 @@ With `eband_obstacle_clearance` set, the push is multiplied with a factor which 
 
 ## Plan force - "back to the route" (optional)
 
-After the band has been made from the global plan, the two forces above no longer know the plan. With `eband_plan_force_gain` above zero, every bubble is also pulled towards the closest point on the segments of the plan which is in use. The pull grows with the distance to the plan, and its limit gets lower the closer an obstacle is, so close to an obstacle the push wins. See the [Parameter Reference](../parameters.md#eband_plan_force_gain) for the formula.
+After the band has been made from the global plan, the two forces above no longer know the plan. With `eband_plan_force_gain` and `eband_obstacle_clearance` above zero, every bubble is also pulled towards the closest point on the segments of the plan which is in use. The pull grows with the distance to the plan, and its limit gets lower the closer an obstacle is, so close to an obstacle the push wins. See the [Parameter Reference](../parameters.md#eband_plan_force_gain) for the formula.
 
 ## Combining and filtering the forces
 

@@ -1,6 +1,6 @@
 # `EBandPlanner`
 
-Source: `include/eband_local_planner/eband_local_planner.hpp`, `src/eband_local_planner.cpp` (2182 lines - the bulk of the algorithm lives here).
+Source: `include/eband_local_planner/eband_local_planner.hpp`, `src/eband_local_planner.cpp` (2247 lines - the bulk of the algorithm lives here).
 
 This class owns exactly one thing: the current band (`std::vector<Bubble> elastic_band_`) and the logic to build, verify, and optimize it. It never publishes anything or talks to `tf`/lifecycle machinery directly - that's [`EBandPlannerROS`](ros-wrapper.md)'s job.
 
@@ -19,7 +19,7 @@ This class owns exactly one thing: the current band (`std::vector<Bubble> elasti
 
 ## Band construction - `convertPlanToBand`
 
-`convertPlanToBand()` (`eband_local_planner.cpp:2163-2218`) walks the input pose list and computes a `Bubble` for each one via `calcObstacleKinematicDistance()` - see [Bubbles & the Bubble Chain](../algorithm/bubbles.md) and [Mathematical Explanation - Bubble expansion](../mathematics.md#bubble-expansion) for the cost-to-distance formula itself. If any pose's expansion comes back `0` (already in collision on the *local* costmap, even though the global planner thought it was fine), the whole conversion fails immediately - `setPlan()` propagates that failure up to `EBandPlannerROS`, which, unless unknown space is blocked, retries once after clearing the local costmap (see [ROS & Nav2 Integration](../ros-integration.md)) before giving up.
+`convertPlanToBand()` (`eband_local_planner.cpp:2162-2217`) walks the input pose list and computes a `Bubble` for each one via `calcObstacleKinematicDistance()` - see [Bubbles & the Bubble Chain](../algorithm/bubbles.md) and [Mathematical Explanation - Bubble expansion](../mathematics.md#bubble-expansion) for the cost-to-distance formula itself. If any pose's expansion comes back `0` (already in collision on the *local* costmap, even though the global planner thought it was fine), the whole conversion fails immediately - `setPlan()` propagates that failure up to `EBandPlannerROS`, which, unless unknown space is blocked, retries once after clearing the local costmap (see [ROS & Nav2 Integration](../ros-integration.md)) before giving up.
 
 ## Refinement - `refineBand` / `removeAndFill` / `fillGap`
 
@@ -29,7 +29,7 @@ This class owns exactly one thing: the current band (`std::vector<Bubble> elasti
 - Otherwise it splits at the midpoint and recurses on both halves; after both halves succeed, it re-checks whether the bubbles just inside the split point can also be merged away.
 - If two adjacent bubbles neither overlap nor have anything between them, that's a genuine gap, handled by `fillGap()` (`942-1083`) - see [Bubbles & the Bubble Chain - Filling gaps](../algorithm/bubbles.md#filling-gaps) for the recursive-bisection description. `fillGap()` failing (an obstacle sits at an interpolated midpoint) is what makes the whole band "broken" - see [Common Failure Cases](../failure-cases.md#band-snapping-band-breaking).
 
-`interpolateBubbles()` (`1952-1993`) computes the actual midpoint used by `fillGap`: straight averaging for x/y/z, and the geodesic (`angles::normalize_angle`) midpoint for yaw. A code comment flags this as a simplification - a real spline or kinematically-aware interpolation was considered but never implemented, so gap-filling is always a straight-line guess, not a curve that respects the robot's turning radius.
+`interpolateBubbles()` (`1951-1992`) computes the actual midpoint used by `fillGap`: straight averaging for x/y/z, and the geodesic (`angles::normalize_angle`) midpoint for yaw. A code comment flags this as a simplification - a real spline or kinematically-aware interpolation was considered but never implemented, so gap-filling is always a straight-line guess, not a curve that respects the robot's turning radius.
 
 ## Forces - `getForcesAt` / `calcInternalForces` / `calcExternalForces` / `suppressTangentialForces`
 
@@ -37,8 +37,8 @@ These four functions implement exactly the formulas in [Mathematical Explanation
 
 - `calcInternalForces()` (`1629-1704`) - the normalized-neighbor-pull formula.
 - `calcExternalForces()` (`1707-1848`) - the six-point finite-difference gradient sample (edges at `center ± expansion` in x, y, and yaw).
-- `suppressTangentialForces()` (`1895-1947`) - the vector-rejection that discards the along-path component.
-- `addPlanForce()` (`1851-1892`) - adds the pull towards the global plan, if `eband_plan_force_gain` is set.
+- `suppressTangentialForces()` (`1894-1946`) - the vector-rejection that discards the along-path component.
+- `addPlanForce()` (`1851-1891`) - adds the pull towards the global plan, if `eband_plan_force_gain` and `eband_obstacle_clearance` are set.
 - `getForcesAt()` (`1589-1626`) is the thin wrapper that calls the first two, adds them together and then applies the other two.
 
 All four early-return (zero force, success) when `band.size() <= 2` - a band of just start+goal has no interior bubbles to push around.
