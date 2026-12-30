@@ -403,13 +403,12 @@ namespace eband_local_planner{
     // yet depending on the expansion of our bubble we might want to adapt this point
     if(scaled_radius < bubble_distance)
     {
-      // triviale case - simply scale bubble_diff
+      // triviale case - simply scale the control deviation
+      // bubble_diff keeps the real distance, which is compared with the goal tolerance below
       double scale_difference = scaled_radius / bubble_distance;
-      bubble_diff.linear.x *= scale_difference;
-      bubble_diff.linear.y *= scale_difference;
-      bubble_diff.angular.z *= scale_difference;
-      // set controls
-      control_deviation = bubble_diff;
+      control_deviation.linear.x *= scale_difference;
+      control_deviation.linear.y *= scale_difference;
+      control_deviation.angular.z *= scale_difference;
     }
 
     // if scaled_radius = bubble_distance -- we have nothing to do at all

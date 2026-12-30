@@ -413,6 +413,39 @@ TEST_P(EBandDriveTest, refusesPlanThroughObstacleAndKeepsTheCostmap)
   }
 }
 
+TEST_P(EBandDriveTest, stopsAtTheGoalBehindNarrowDoor)
+{
+  // the bubbles in the door are smaller than the goal tolerance
+  for (const double goal_x : {3.3, 3.4, 3.5, 3.6}) {
+    World world;
+    world.footprint = SMALL_FOOTPRINT;
+    world.inflation_radius = 1.0;
+    createPlanner(world, GetParam());
+    fill(2.9, 0.0, 3.1, 2.71, nav2_costmap_2d::LETHAL_OBSTACLE);
+    fill(2.9, 3.29, 3.1, MAP_SIZE, nav2_costmap_2d::LETHAL_OBSTACLE);
+    inflate();
+    const Pose goal{goal_x, 3.0, 0.0};
+    moveRobot({1.5, 3.0, 0.0});
+    planner_->setPlan(line(robot_, goal, 0.0));
+
+    bool stopped = false;
+    for (int i = 0; i < 600 && !stopped; ++i) {
+      ASSERT_NO_THROW(step()) << "at " << robot_.x << ", " << robot_.y;
+      stopped = std::hypot(velocity_.linear.x, velocity_.linear.y) < 1e-6 &&
+        std::fabs(velocity_.angular.z) < 1e-6;
+    }
+    EXPECT_TRUE(stopped);
+    // the robot stays inside of the default tolerance
+    for (int i = 0; i < 20; ++i) {
+      ASSERT_NEAR(robot_.x, goal.x, 0.1);
+      ASSERT_NEAR(robot_.y, goal.y, 0.1);
+      ASSERT_NEAR(robot_.yaw, goal.yaw, 0.05);
+      ASSERT_NO_THROW(step());
+    }
+    TearDown();
+  }
+}
+
 // ---- plans with few poses ----
 
 TEST_P(EBandDriveTest, shortPlanLeadsAroundTheWall)
